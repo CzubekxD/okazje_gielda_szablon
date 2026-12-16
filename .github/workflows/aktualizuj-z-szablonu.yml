@@ -1,0 +1,30 @@
+name: Aktualizuj z szablonu
+
+# Dla testerów (fork repo-szablonu): raz w tygodniu pobiera nowy kod autora.
+# Nie rusza Twojego dziennika ani danych: w szablonie data/ się nie zmienia, więc nie ma czego nadpisać.
+# Gdy zmieniłeś te same linie co autor (np. w config.yaml), automat nic nie zrobi i zgłosi ostrzeżenie:
+# wtedy kliknij „Sync fork” na stronie repozytorium i rozwiąż konflikt.
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"  # niedziela rano
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  aktualizuj:
+    if: github.repository != 'CzubekxD/okazje_gielda' && github.repository != 'CzubekxD/okazje_gielda_szablon'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pobierz zmiany z szablonu
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          galaz=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)
+          if gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="$galaz" --jq .message; then
+            echo "Fork aktualny."
+          else
+            echo "::warning title=Aktualizacja wymaga kliknięcia::Nie udało się pobrać zmian automatycznie (konflikt albo zmiana w workflow). Otwórz repozytorium na GitHubie i kliknij Sync fork → Update branch."
+          fi

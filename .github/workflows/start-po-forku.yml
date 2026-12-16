@@ -1,0 +1,35 @@
+name: Start po forku (czyści dane autora)
+
+# Uruchom RAZ, ręcznie, zaraz po forku: Actions → „Start po forku” → Run workflow.
+# Czyści dziennik transakcji i historię danych autora, żeby raport pokazywał tylko Twoje pozycje.
+# W oryginalnym repozytorium autora ten workflow się nie uruchomi (warunek if poniżej).
+
+on:
+  workflow_dispatch:
+    inputs:
+      potwierdzenie:
+        description: 'Wpisz CZYSC, żeby wyczyścić data/ (dziennik i historię)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  czysc:
+    if: github.repository != 'CzubekxD/okazje_gielda' && inputs.potwierdzenie == 'CZYSC'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wyczyść dane autora
+        run: |
+          head -n 1 data/dziennik.csv > /tmp/naglowek.csv
+          cp /tmp/naglowek.csv data/dziennik.csv
+          rm -f data/latest.json data/daily/*.json
+          touch data/daily/.gitkeep
+      - name: Zapisz
+        run: |
+          git config user.name "okazje-bot"
+          git config user.email "okazje-bot@users.noreply.github.com"
+          git add -A data/
+          git diff --cached --quiet || git commit -m "Start po forku: pusty dziennik i historia"
+          git push

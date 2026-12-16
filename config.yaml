@@ -1,0 +1,69 @@
+# Konfiguracja systemu okazji giełdowych. Edytuj śmiało.
+
+kapital:
+  waluta: PLN
+  kwota: 100                   # kapitał testowy na start (ustaw swój)
+  wplata_miesieczna: 100       # dopłata co miesiąc na system
+  kwota_na_pomysl: 50          # stała kwota na jedną pozycję (2 pomysły miesięcznie)
+  ulamkowe_poza_gpw: true      # XTB: akcje ułamkowe dla USA/UE; na GPW całe akcje
+  koszt_przewalutowania: 0.005 # XTB: 0,5% przy przewalutowaniu
+  subkonta_walutowe: [USD]     # masz w XTB subkonto w tej walucie: brak kosztu przewalutowania
+  podatek_belki: 0.19          # od zysku; 0 jeśli kupujesz na IKE/IKZE
+  min_zysk_netto: 0.05         # poniżej tego zysku netto przy celu pomysł = nieopłacalny
+
+progi:
+  przecena_1_sesja: -0.12      # typ C: spadek o 12% w jednej sesji
+  przecena_20_sesji: -0.25     # typ C: spadek o 25% w 20 sesjach
+  insider_spadek_od_szczytu: -0.20  # typ B: zakup po spadku >= 20% od szczytu 52 tyg.
+  insider_okno_dni: 30
+  plynnosc_min_usd: 1000000    # średni obrót dzienny (20 sesji)
+  plynnosc_min_pln: 100000
+  plynnosc_min_eur: 1000000
+  flagi_okno_dni: 90           # NT 10-Q / NT 10-K w tym oknie = czerwona flaga
+
+# Uniwersum. "sp500" pobiera aktualny skład z Wikipedii. GPW i Europa: listy poniżej.
+uniwersum:
+  usa: sp500
+  usa_dodatkowe: []            # np. [KLAR, UPBD]
+  # GPW: WIG20 + mWIG40 + sWIG80 (skład z 12.2026; tickery bez .WA). Na GPW XTB ma całe akcje,
+  # więc drogie walory dostają uwagę „1 akcja kosztuje więcej niż kwota na pomysł”.
+  # Niepłynne odpadają same na progu plynnosc_min_pln. Odświeżaj co kwartał (rewizje indeksów).
+  gpw:
+    # WIG20
+    [ALE, ALR, BDX, BFT, CDR, DNP, EBP, KGH, KRU, KTY, LPP, MBK, MDV, PCO, PEO, PGE, PKN, PKO, PZU, TPE,
+    # mWIG40
+     ABE, ACP, APR, ASB, ASE, ATT, BHW, BNP, CAR, CBF, CMP, CPS, CRI, DIA,
+     DOM, DVL, EAT, ENA, GPP, GPW, ING, JSW, LBW, MBR, MIL, MRB, MUR, NEU,
+     NWG, OPL, PEP, PXM, RBW, SNT, TEN, TXT, VOX, VRC, WPL, XTB,
+    # sWIG80
+     ICE, BCX, HUG, PLW, CRQ, MRC, 11B, WWL, STX, STP, TOA, ABS, VOT, SGN,
+     AST, QRS, ROB, MCI, ELT, IMC, ARL, VGO, PAS, DCR, SCP, FRO, SKA, AMB,
+     VRG, SNK, PCR, 1AT, MNC, KGN, FTE, TOR, APT, OND, DAD, ATR, LWB, ARH,
+     SEL, AMC, MLG, UNT, BRS, ATC, CIG, BLO, DIG, SLV, UNI, ECH, MSZ, OPN,
+     CLN, REX, ZEP, TAR, AGO, ZRE, ENT, COG, SVE, WLT, BIO, MDG, EUR, RVU,
+     DAT, CTX, GRX, S2B, ANR, CRJ, BOS,
+    # spoza indeksów, z listy startowej
+     ZAB]
+  # Europa (EUR): DAX + CAC 40 + Euro Stoxx 50 bez duplikatów, symbole Yahoo z sufiksem giełdy
+  # (.DE Xetra, .PA Paryż, .AS Amsterdam, .MI Mediolan, .MC Madryt, .BR Bruksela, .HE Helsinki).
+  # Działa tu tylko sygnał przeceny (C): brak darmowych danych o insiderach jak SEC Form 4.
+  europa:
+    # DAX
+    [ADS.DE, AIR.PA, ALV.DE, BAS.DE, BAYN.DE, BEI.DE, BMW.DE, BNR.DE, CBK.DE, CON.DE,
+     DTG.DE, DBK.DE, DB1.DE, DHL.DE, DTE.DE, EOAN.DE, FRE.DE, FME.DE, G1A.DE, HNR1.DE,
+     HEI.DE, HEN3.DE, IFX.DE, MBG.DE, MRK.DE, MTX.DE, MUV2.DE, PAH3.DE, QIA.DE, RHM.DE,
+     RWE.DE, SAP.DE, G24.DE, SIE.DE, ENR.DE, SHL.DE, SY1.DE, VOW3.DE, VNA.DE, ZAL.DE,
+    # CAC 40 (bez powtórek z DAX)
+     AC.PA, AI.PA, MT.AS, CS.PA, BNP.PA, EN.PA, BVI.PA, CAP.PA, CA.PA, ACA.PA,
+     BN.PA, DSY.PA, FGR.PA, ENGI.PA, EL.PA, ERF.PA, ENX.PA, RMS.PA, KER.PA, OR.PA,
+     LR.PA, MC.PA, ML.PA, ORA.PA, RI.PA, PUB.PA, RNO.PA, SAF.PA, SGO.PA, SAN.PA,
+     SU.PA, GLE.PA, STLAP.PA, STMPA.PA, HO.PA, TTE.PA, URW.PA, VIE.PA, DG.PA,
+    # Euro Stoxx 50 (tylko spółki spoza DAX i CAC 40)
+     ADYEN.AS, AD.AS, ABI.BR, ARGX.BR, ASML.AS, BBVA.MC, SAN.MC, ENEL.MI, ENI.MI, RACE.MI,
+     IBE.MC, ITX.MC, INGA.AS, ISP.MI, NDA-FI.HE, PRX.AS, UCG.MI, WKL.AS]
+
+# Typ D: Twoja lista obserwacyjna. cena = cena zainteresowania.
+lista_obserwacyjna: []
+#  - ticker: NVDA            # GPW z .WA (CDR.WA), Europa z sufiksem giełdy (SAP.DE)
+#    cena: 120
+#    notatka: "chcę mieć przy wycenie jak w 2024"

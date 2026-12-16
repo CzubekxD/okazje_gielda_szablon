@@ -1,0 +1,182 @@
+"""Uruchomienie dzienne: python -m okazje.run  ->  data/daily/RRRR-MM-DD.json + data/latest.json"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+from dataclasses import asdict
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import yaml
+
+from . import ceny, kontekst, sesje
+from .sygnaly import (POZIOMY, Kandydat, plynny, policz_widelki, sygnal_insiderzy, sygnal_lista,
+                      sygnal_przecena, ustal_poziom, wielkosc_pozycji)
+
+log = logging.getLogger("okazje")
+KATALOG = Path(__file__).resolve().parent.parent
+
+
+def zbuduj_uniwersum(cfg: dict, bledy: list[str]) -> list[tuple[str, str]]:
+    u = cfg["uniwersum"]
+    usa: list[str] = []
+    if u.get("usa") == "sp500":
+        try:
+            usa = ceny.sklad_sp500()
+        except Exception as e:  # noqa: BLE001
+            bledy.append(f"skład S&P 500: {e}")
+    usa += [t.upper() for t in u.get("usa_dodatkowe") or []]
+    lista = [(t, "USA") for t in dict.fromkeys(usa)]
+    lista += [(str(t).upper(), "GPW") for t in dict.fromkeys(u.get("gpw") or [])]
+    lista += [(str(t).upper(), "EU") for t in dict.fromkeys(u.get("europa") or [])]
+    for p in cfg.get("lista_obserwacyjna") or []:
+        para = ceny.rynek_z_symbolu(p["ticker"])
+        if para not in lista:
+            lista.append(para)
+    return lista
+
+
+def _ticker_rynek(wiersz: dict) -> tuple[str, str]:
+    """(ticker, rynek) wiersza dziennika; bez kolumny rynek zgaduje po sufiksie (.WA, .DE, ...)."""
+    t, r = ceny.rynek_z_symbolu(wiersz["ticker"])
+    return t, (wiersz.get("rynek") or r)
+
+
+def main(dzis: date | None = None) -> dict:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    dzis = dzis or date.today()
+    cfg = yaml.safe_load((KATALOG / "config.yaml").read_text())
+    progi, bledy = cfg["progi"], []
+
+    uniwersum = zbuduj_uniwersum(cfg, bledy)
+    log.info("Uniwersum: %d walorów", len(uniwersum))
+    podsum, b = ceny.pobierz(uniwersum)
+    bledy += b
+    kursy = {"PLN": 1.0}
+    for waluta, zapas in (("USD", 4.0), ("EUR", 4.25)):
+        try:
+            kursy[waluta] = ceny.kurs_pln(waluta)
+        except Exception as e:  # noqa: BLE001
+            kursy[waluta] = zapas
+            bledy.append(f"{waluta}PLN: {e} (przyjęto {zapas})")
+    usdpln = kursy["USD"]
+    rynek, b = ceny.pobierz([("SPY", "USA"), ("^VIX", "USA")], okres="3mo")
+    bledy += b
+    aktualnosc = sesje.ocen_aktualnosc({**podsum, **rynek})
+    if not aktualnosc["dane_aktualne"]:
+        bledy.insert(0, f"NIEAKTUALNE KURSY: {aktualnosc['nieaktualne']} walorów bez sesji "
+                        f"{aktualnosc['oczekiwana_sesja']} (np. {', '.join(aktualnosc['przyklady'][:3])}); "
+                        "sygnały i widełki liczone ze starszych cen, chyba że to święto giełdowe")
+
+    kandydaci: dict[tuple, Kandydat] = {}
+    for (t, r), f in podsum.items():
+        waluta = ceny.WALUTA_RYNKU[r]
+        k = Kandydat(ticker=t, rynek=r, waluta=waluta, fakty=f)
+        if plynny(f, waluta, progi):
+            sygnal_przecena(k, progi)
+        kandydaci[(t, r)] = k
+
+    # Typ D: lista obserwacyjna
+    for p in cfg.get("lista_obserwacyjna") or []:
+        tk = p["ticker"].upper()
+        klucz = ceny.rynek_z_symbolu(tk)
+        if klucz in kandydaci:
+            sygnal_lista(kandydaci[klucz], p)
+
+    # Typ B i flagi: SEC EDGAR (tylko USA)
+    if os.environ.get("SEC_USER_AGENT"):
+        from .edgar import Edgar
+        try:
+            ed = Edgar(KATALOG / "data" / "cache" / "form4.json")
+            mapa = ed.mapa_cik()
+            for (t, r), k in kandydaci.items():
+                if r != "USA" or t not in mapa:
+                    continue
+                try:
+                    a = ed.analizuj(mapa[t], dzis, progi["insider_okno_dni"], progi["flagi_okno_dni"])
+                except Exception as e:  # noqa: BLE001
+                    bledy.append(f"EDGAR {t}: {e}")
+                    continue
+                if plynny(k.fakty, k.waluta, progi):
+                    sygnal_insiderzy(k, a["zakupy"], progi)
+                k.flagi += [f"{x['flaga']}, {x['data']}" for x in a["flagi"]]
+            ed.zapisz_cache()
+        except Exception as e:  # noqa: BLE001
+            bledy.append(f"EDGAR: {e}")
+    else:
+        komunikat = "SEC_USER_AGENT nie ustawiony: pominięto insiderów i flagi z EDGAR"
+        log.warning(komunikat)
+        bledy.append(komunikat)
+
+    wybrani = []
+    for k in kandydaci.values():
+        if not k.sygnaly:
+            continue
+        if not plynny(k.fakty, k.waluta, progi) and "D" not in k.sygnaly:
+            continue
+        ustal_poziom(k, progi)
+        policz_widelki(k)
+        wielkosc_pozycji(k, cfg["kapital"], kursy[k.waluta])
+        if k.poziom == "kup" and k.pozycja and not k.pozycja["oplacalny"]:
+            k.poziom = "obserwuj"
+            k.powody.append("po kosztach i podatku zysk przy celu poniżej progu: nieopłacalne")
+        wybrani.append(k)
+    # Kontekst: branża i data wyników (tylko dla kandydatów i otwartych pozycji)
+    otwarte = kontekst.otwarte_pozycje(KATALOG / "data" / "dziennik.csv")
+    branze_pozycji = []
+    for t, w in otwarte.items():
+        sym = ceny.symbol_yahoo(*_ticker_rynek(w))
+        try:
+            branze_pozycji.append((t, kontekst.dane_spolki(sym)["branza"]))
+        except Exception as e:  # noqa: BLE001
+            bledy.append(f"kontekst pozycji {t}: {e}")
+    for k in wybrani:
+        try:
+            d = kontekst.dane_spolki(ceny.symbol_yahoo(k.ticker, k.rynek))
+            k.sektor, k.branza, k.data_wynikow = d["sektor"], d["branza"], d["data_wynikow"]
+        except Exception as e:  # noqa: BLE001
+            bledy.append(f"kontekst {k.ticker}: {e}")
+        o = kontekst.ostrzezenie_wyniki(k.data_wynikow, dzis)
+        if o:
+            k.ostrzezenia.append(o)
+    kup = [(k.ticker, k.branza) for k in wybrani if k.poziom == "kup"]
+    for t, o in kontekst.ostrzezenia_koncentracji(kup, branze_pozycji).items():
+        next(k for k in wybrani if k.ticker == t).ostrzezenia.append(o)
+
+    wybrani.sort(key=lambda k: (POZIOMY.index(k.poziom), -len(k.sygnaly), k.fakty["zmiana_20s"]))
+
+    wynik = {
+        "data": dzis.isoformat(),
+        "wygenerowano": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "rynek": {f"{t}": f for (t, _), f in rynek.items()},
+        "usdpln": round(usdpln, 4),
+        "kursy_walut": {f"{w}PLN": round(v, 4) for w, v in kursy.items() if w != "PLN"},
+        "aktualnosc": aktualnosc,
+        "statystyki": {"uniwersum": len(uniwersum), "z_notowaniami": len(podsum),
+                        "wg_rynku": {r: {"uniwersum": sum(x == r for _, x in uniwersum),
+                                         "z_notowaniami": sum(x == r for _, x in podsum),
+                                         "kandydaci": sum(k.rynek == r for k in wybrani)}
+                                     for r in ceny.WALUTA_RYNKU},
+                        "kandydaci": len(wybrani),
+                        "wg_poziomu": {p: sum(k.poziom == p for k in wybrani) for p in POZIOMY}},
+        "kandydaci": [asdict(k) for k in wybrani],
+        "otwarte_pozycje": list(otwarte.values()),
+        "sledzone": [{**w, "fakty": podsum.get(_ticker_rynek(w), {})}
+                     for w in kontekst.sledzone(KATALOG / "data" / "dziennik.csv").values()],
+        "bledy": bledy[:200],
+        "liczba_bledow": len(bledy),
+    }
+    out = KATALOG / "data"
+    (out / "daily").mkdir(parents=True, exist_ok=True)
+    tekst = json.dumps(wynik, ensure_ascii=False, indent=1)
+    (out / "daily" / f"{dzis.isoformat()}.json").write_text(tekst)
+    (out / "latest.json").write_text(tekst)
+    log.info("Kandydaci: %s; błędy: %d", wynik["statystyki"]["wg_poziomu"], len(bledy))
+    return wynik
+
+
+if __name__ == "__main__":
+    main()
+    sys.exit(0)
