@@ -18,6 +18,8 @@ Zasady:
 import csv, json, re, sys, html
 from pathlib import Path
 
+import zakladka_ewaluacji
+
 repo, out = Path(sys.argv[1]), Path(sys.argv[2])
 dziennik = list(csv.DictReader(open(repo / "data/dziennik.csv", encoding="utf-8")))
 latest = json.load(open(repo / "data/latest.json", encoding="utf-8"))
@@ -260,6 +262,13 @@ szac_uwaga = ""
 if any(p["szacunek"] for p in pozycje):
     szac_uwaga = '<p class="note">Liczba sztuk części pozycji jest szacowana z 50 zł na pomysł. Wpisz dokładną liczbę z XTB do kolumny „sztuk” w dzienniku, a wynik będzie dokładny.</p>'
 
+plik_ew = repo / "data/ewaluacja.json"
+try:
+    ewaluacja = json.load(open(plik_ew, encoding="utf-8")) if plik_ew.exists() else None
+except ValueError:
+    ewaluacja = None
+ew_html, ew_css, ew_js = zakladka_ewaluacji.zakladka(ewaluacja), zakladka_ewaluacji.CSS, zakladka_ewaluacji.JS
+
 strona = f"""<!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mój portfel</title>
@@ -298,7 +307,7 @@ table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:8px 6
 .note,.empty,footer{{color:var(--mut);font-size:14px}}footer{{padding:24px 0 40px}}
 .two{{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 40px}}
 @media(max-width:600px){{table{{font-size:13px}}.stack thead{{display:none}}.stack tr{{display:grid;padding-block:10px}}.stack td{{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}}.stack td::before{{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}}.stack td:empty{{display:none}}}}
-</style><script>new MutationObserver(()=>{{for(const c of document.querySelectorAll('.stack td:not([data-l])')){{let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}}}).observe(document,{{childList:true,subtree:true}})</script></head><body>
+{ew_css}</style><script>new MutationObserver(()=>{{for(const c of document.querySelectorAll('.stack td:not([data-l])')){{let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}}}).observe(document,{{childList:true,subtree:true}})</script></head><body>
 <div class="hero {stan}"><div class="wrap">
 <h1>{tytul}</h1>
 <div class="big"><span>{usd(wynik_usd, True)}</span><span>{pr(proc_usd)}</span></div>
@@ -306,7 +315,10 @@ table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:8px 6
 {'' if not nieaktualne else '<p class="stale">Uwaga: kursy nieaktualne (' + ', '.join(e(p['ticker']) + ' z ' + e(p['data_kursu'] or 'brak') for p in nieaktualne) + ', oczekiwana sesja ' + oczek + '). Wynik i porównanie z ETF są dziś niewiarygodne. Sprawdź w XTB.</p>'}
 <p>Wynik na akcjach: {zl(total, True)} (otwarte {zl(niezreal, True)}, zamknięte {zl(zreal, True)}). Kursy z sesji {e(latest['data'])}.</p>
 </div></div>
-<div class="wrap">
+<div class="wrap"><nav class="tabs" role="tablist" aria-label="Widok">
+<button role="tab" data-tab="tab-portfel" aria-selected="true">Portfel</button>
+<button role="tab" data-tab="tab-ewaluacja" aria-selected="false">System vs ETF</button></nav></div>
+<div class="wrap" id="tab-portfel" role="tabpanel">
 <div class="figs">
 <div><span>Wszystko razem</span><b>{zl(razem)}</b></div>
 <div><span>W akcjach</span><b>{usd(wart_usd)}</b></div>
@@ -324,6 +336,8 @@ table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:8px 6
 <section><h2>Wynik dzień po dniu</h2><ul class="hist">{hist_html}</ul></section>
 </div>
 <footer>Wynik liczony tylko z akcji z dziennika (bez ETF i gotówki), po kursie zamknięcia, więc w trakcie sesji różni się od XTB. Do portfela wchodzi tylko potwierdzony zakup z dziennika i zostaje do sprzedaży. Kurs sprawdzany raz dziennie po sesji. Wynik bez prowizji i kosztu przewalutowania 0,5%. Porównanie z ETF: cały kapitał przeznaczony na system, razem z wolną gotówką, liczymy tak, jakby w dniu wpłaty od razu poszedł w ETF na S&amp;P 500 (SPY), i porównujemy z prawdziwym portfelem (akcje + gotówka). Kapitał startowy liczymy od pierwszego dnia dziennika, a każda kolejna wpłata (wiersz „wplata”) trafia do ETF-u w swoim dniu, jak przy regularnym dokładaniu do ETF-u akumulującego. SPY wypłaca dywidendy, więc ETF akumulujący byłby o ok. 1% rocznie lepszy. Kursy SPY z porannych danych. Na kartach pozycji: ta sama pozycja kontra SPY w tym samym czasie. Wszystko w USD po bieżącym kursie USD/PLN. Podatek Belki to szacunek: 19% od łącznego zysku w złotych w tym roku (zamknięte w {rok} plus otwarte), straty pomniejszają podstawę. Rozliczasz go sam w PIT-38 na podstawie PIT-8C z XTB, po kursach NBP z dnia przed transakcją.</footer>
-</div></body></html>"""
+</div>
+<div class="wrap ew" id="tab-ewaluacja" role="tabpanel" hidden>{ew_html}</div>
+<script>{ew_js}</script></body></html>"""
 (out / "index.html").write_text(strona, encoding="utf-8")
 print(f"razem {razem:.2f} zł, wynik {total:+.2f} zł, pozycji {len(pozycje)}")
