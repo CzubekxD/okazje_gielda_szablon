@@ -162,6 +162,70 @@ def test_sledzone_zlecenia_i_pozycje(tmp_path):
     assert list(sledzone(p)) == ["AMD"]
 
 
+
+def test_dokupienie_sumuje_sztuki_i_usrednia_cene(tmp_path):
+    from okazje.kontekst import otwarte_pozycje
+    p = tmp_path / "d.csv"
+    p.write_text("data,ticker,rynek,akcja,cena,sztuk\n2026-12-15,AMD,USA,kupno,400,0.1\n"
+                 "2026-12-20,AMD,USA,kupno,300,\"0,1\"\n")
+    amd = otwarte_pozycje(p)["AMD"]
+    assert amd["sztuk"] == 0.2 and amd["cena"] == 350
+    assert amd["transze"] == 2 and amd["data_pierwszego_kupna"] == "2026-12-15"
+
+
+def test_czesciowa_sprzedaz_zmniejsza_pozycje(tmp_path):
+    from okazje.kontekst import otwarte_pozycje
+    p = tmp_path / "d.csv"
+    p.write_text("data,ticker,rynek,akcja,cena,sztuk\n2026-12-15,AMD,USA,kupno,400,0.1\n"
+                 "2026-12-16,AMD,USA,kupno,300,0.1\n2026-12-20,AMD,USA,sprzedaz,450,0.05\n")
+    amd = otwarte_pozycje(p)["AMD"]
+    assert amd["sztuk"] == 0.15 and amd["cena"] == 350
+    p.write_text(p.read_text() + "2026-12-21,AMD,USA,sprzedaz,460,0.15\n")
+    assert otwarte_pozycje(p) == {}
+
+
+def test_kupno_bez_sztuk_uzupelnione_to_jedna_transza(tmp_path):
+    from okazje.kontekst import otwarte_pozycje
+    p = tmp_path / "d.csv"
+    p.write_text("data,ticker,rynek,akcja,cena,sztuk\n2026-12-15,COIN,USA,kupno,91,\n"
+                 "2026-12-15,COIN,USA,kupno,90.96,0.1318\n")
+    coin = otwarte_pozycje(p)["COIN"]
+    assert coin["sztuk"] == 0.1318 and coin["cena"] == 90.96 and coin["transze"] == 1
+
+
+def test_sprzedaz_bez_sztuk_zamyka_cala_pozycje(tmp_path):
+    from okazje.kontekst import otwarte_pozycje
+    p = tmp_path / "d.csv"
+    p.write_text("data,ticker,rynek,akcja,cena,sztuk\n2026-12-15,AMD,USA,kupno,400,0.1\n"
+                 "2026-12-16,AMD,USA,kupno,300,0.1\n2026-12-20,AMD,USA,sprzedaz,450,\n")
+    assert otwarte_pozycje(p) == {}
+
+
+def test_zlecenie_dokupienia_nie_gubi_pozycji(tmp_path):
+    from okazje.kontekst import sledzone
+    p = tmp_path / "d.csv"
+    p.write_text("data,ticker,rynek,akcja,cena,sztuk\n2026-12-15,AMD,USA,kupno,400,0.1\n"
+                 "2026-12-16,AMD,USA,zlecenie_kupna,350,\n")
+    amd = sledzone(p)["AMD"]
+    assert amd["sztuk"] == 0.1 and amd["zlecenie"]["cena"] == "350"
+    p.write_text(p.read_text() + "2026-12-17,AMD,USA,anulowane,350,\n")
+    amd = sledzone(p)["AMD"]
+    assert amd["sztuk"] == 0.1 and "zlecenie" not in amd
+
+
+def test_config_user_nadpisuje_ustawienia(tmp_path):
+    from okazje.konfig import wczytaj
+    (tmp_path / "config.yaml").write_text(
+        "kapital: {kwota: 100, kwota_na_pomysl: 50}\nuniwersum: {usa: sp500, gpw: [PKO]}\n"
+        "lista_obserwacyjna: [{ticker: AMD}]\n")
+    assert wczytaj(tmp_path)["kapital"]["kwota_na_pomysl"] == 50
+    (tmp_path / "config.user.yaml").write_text(
+        "kapital: {kwota_na_pomysl: 80}\nlista_obserwacyjna: [{ticker: NVDA}]\n")
+    cfg = wczytaj(tmp_path)
+    assert cfg["kapital"] == {"kwota": 100, "kwota_na_pomysl": 80}
+    assert cfg["uniwersum"]["gpw"] == ["PKO"]
+    assert cfg["lista_obserwacyjna"] == [{"ticker": "NVDA"}]
+
 # --- aktualność notowań (okazje.sesje) ---
 from datetime import datetime, timezone  # noqa: E402
 

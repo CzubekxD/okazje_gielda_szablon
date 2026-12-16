@@ -10,22 +10,27 @@ z podpiętym repozytorium). Każdy inny agent z tymi trzema rzeczami też da rad
 
 ## Krok 1. Rzeczy do kliknięcia (LLM tego za Ciebie nie zrobi)
 
-1. **Fork** repozytorium https://github.com/CzubekxD/okazje_gielda_szablon na swoje konto GitHub
-   (przycisk *Fork*, nie „Use this template”: tylko fork dostaje aktualizacje).
-2. **Włącz Actions** w forku: zakładka *Actions* → „I understand my workflows, go ahead and enable them”.
+1. **Prywatna kopia** szablonu: wejdź na https://github.com/new/import, w polu adresu wpisz
+   `https://github.com/CzubekxD/okazje_gielda_szablon`, nazwij repo `okazje_gielda`,
+   zaznacz **Private** i kliknij *Begin import* (trwa około minuty).
+   **Nie rób Forka:** fork publicznego repozytorium zawsze jest publiczny, więc każdy widziałby
+   Twój dziennik transakcji i kwoty. Nie używaj też „Use this template”: taka kopia nie ma wspólnej
+   historii z szablonem i nie dostanie aktualizacji.
+2. **Sprawdź Actions:** zakładka *Actions*. Jeśli GitHub pyta, czy włączyć workflow, potwierdź.
+   Prywatne repo ma 2000 darmowych minut Actions miesięcznie; system zużywa ich kilkaset.
 3. **Pozwól zapisywać:** *Settings → Actions → General → Workflow permissions* → „Read and write permissions” → *Save*.
 4. **Sekret SEC:** *Settings → Secrets and variables → Actions → New repository secret*,
    nazwa `SEC_USER_AGENT`, wartość `okazje-gieldowe twoj@email.pl` (**Twój** e-mail; SEC tego wymaga).
    Bez niego system działa, tylko bez zakupów insiderów z USA.
-5. Szablon ma już pusty dziennik. Jeśli forkujesz cudze repo z wpisami w `data/dziennik.csv`,
-   wyczyść je: *Actions → „Start po forku (czyści dane autora)” → Run workflow*, wpisz `CZYSC`.
+5. **Twoje ustawienia:** skopiuj `config.user.przyklad.yaml` jako `config.user.yaml` i wpisz swój kapitał,
+   kwotę na pomysł i listę obserwacyjną (możesz poprosić o to LLM). `config.yaml` zostaw bez zmian:
+   to plik autora, a dzięki temu aktualizacje nie będą robić konfliktów.
 6. **Pierwsze dane:** *Actions → „Dane dzienne” → Run workflow*. Po ok. 5–10 min w repo pojawi się `data/latest.json`.
    Dalej uruchamia się samo w dni sesyjne (wieczorem i zapasowo rano).
-7. Opcjonalnie: popraw `config.yaml` (kwota na pomysł, kapitał, Twoja lista obserwacyjna).
 
 ## Krok 2. Zaplanowane zadanie LLM
 
-Daj LLM-owi dostęp do swojego forka i poproś: *„Ustaw zaplanowane zadanie pn–pt o 7:15 (Europe/Warsaw)
+Daj LLM-owi dostęp do swojego repozytorium i poproś: *„Ustaw zaplanowane zadanie pn–pt o 7:15 (Europe/Warsaw)
 z poniższym promptem”*. Podmień `TWOJ_LOGIN` na swój login z GitHuba.
 
 ```text
@@ -62,14 +67,24 @@ data,ticker,rynek,akcja,cena,sztuk,waluta,typ_sygnalu,poziom,uwagi
 
 - `akcja`: `zlecenie_kupna`, `kupno`, `sprzedaz`, `anulowane` (zlecenie), `gotowka` (wolne środki), `wplata`.
 - `rynek`: `USA`, `GPW` albo `EU`.
+- `sztuk`: wpisuj zawsze z XTB. Dokupienie to kolejny wiersz `kupno` (sztuki się sumują, cena się uśrednia).
+  Sprzedaż części pozycji: `sprzedaz` z liczbą sprzedanych sztuk; bez liczby sztuk sprzedaż zamyka całą pozycję.
+  `kupno` bez sztuk to wpis wstępny: następny wiersz `kupno` z dokładną liczbą sztuk go zastępuje.
 - Zakupy „dla zabawy”, spoza raportu, nie wpisuj: psują ocenę, czy system w ogóle działa.
 
 ## Aktualizacje
 
 Autor dalej rozwija system. Co niedzielę workflow „Aktualizuj z szablonu” sam pobiera nowy kod
-do Twojego forka. Nie rusza Twojego dziennika ani danych. Gdy się nie uda (np. zmieniłeś te same
-linie w `config.yaml` albo autor zmienił workflow), w *Actions* zobaczysz ostrzeżenie:
-wtedy na stronie repozytorium kliknij *Sync fork → Update branch*. Możesz też uruchomić go ręcznie.
+z publicznego szablonu do Twojego prywatnego repo. Nie rusza Twojego dziennika, danych ani `config.user.yaml`.
+Możesz też uruchomić go ręcznie (*Actions → „Aktualizuj z szablonu” → Run workflow*).
+
+Gdy się nie uda, w *Actions* zobaczysz ostrzeżenie. Najczęstsze powody:
+- **Zmieniłeś `config.yaml`** w tych samych liniach co autor. Przenieś swoje zmiany do `config.user.yaml`.
+- **Autor zmienił pliki workflow**, a domyślny token Actions nie może ich zapisać. Albo dodaj sekret
+  `AKTUALIZACJA_TOKEN` (*Settings → Developer settings → Fine-grained tokens*, tylko to repo,
+  uprawnienia *Contents* i *Workflows*: Read and write), albo poproś LLM:
+  *„Pobierz zmiany z https://github.com/CzubekxD/okazje_gielda_szablon (gałąź main) i połącz je z moim repo
+  przez git merge. Zachowaj moje data/ i config.user.yaml. Wypchnij wynik.”*
 
 ## Co warto wiedzieć
 

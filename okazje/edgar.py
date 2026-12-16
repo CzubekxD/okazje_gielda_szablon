@@ -1,7 +1,7 @@
 """SEC EDGAR: zakupy insiderów (Form 4) i czerwone flagi (NT 10-Q/10-K, 8-K pkt 4.02).
 
 SEC wymaga nagłówka User-Agent z nazwą i kontaktem: ustaw zmienną SEC_USER_AGENT,
-np. "okazje-gieldowe twoj@email.pl" (w forku zawsze własny e-mail). Limit: 10 zapytań/s, tu celowo wolniej.
+np. "okazje-gieldowe twoj@email.pl" (w swojej kopii zawsze własny e-mail). Limit: 10 zapytań/s, tu celowo wolniej.
 """
 from __future__ import annotations
 

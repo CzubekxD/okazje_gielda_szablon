@@ -9,9 +9,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-import yaml
-
-from . import ceny, kontekst, sesje
+from . import ceny, konfig, kontekst, sesje
 from .sygnaly import (POZIOMY, Kandydat, plynny, policz_widelki, sygnal_insiderzy, sygnal_lista,
                       sygnal_przecena, ustal_poziom, wielkosc_pozycji)
 
@@ -47,7 +45,7 @@ def _ticker_rynek(wiersz: dict) -> tuple[str, str]:
 def main(dzis: date | None = None) -> dict:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     dzis = dzis or date.today()
-    cfg = yaml.safe_load((KATALOG / "config.yaml").read_text())
+    cfg = konfig.wczytaj(KATALOG)
     progi, bledy = cfg["progi"], []
 
     uniwersum = zbuduj_uniwersum(cfg, bledy)

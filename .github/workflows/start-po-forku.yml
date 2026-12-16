@@ -1,6 +1,7 @@
-name: Start po forku (czyści dane autora)
+name: Start (czyści dane autora)
 
-# Uruchom RAZ, ręcznie, zaraz po forku: Actions → „Start po forku” → Run workflow.
+# Uruchom RAZ, ręcznie, tylko gdy skopiowałeś cudze repo z danymi: Actions → „Start” → Run workflow.
+# Kopia publicznego szablonu ma już pusty dziennik, więc wtedy nie jest potrzebny.
 # Czyści dziennik transakcji i historię danych autora, żeby raport pokazywał tylko Twoje pozycje.
 # W oryginalnym repozytorium autora ten workflow się nie uruchomi (warunek if poniżej).
 
@@ -31,5 +32,5 @@ jobs:
           git config user.name "okazje-bot"
           git config user.email "okazje-bot@users.noreply.github.com"
           git add -A data/
-          git diff --cached --quiet || git commit -m "Start po forku: pusty dziennik i historia"
+          git diff --cached --quiet || git commit -m "Start: pusty dziennik i historia"
           git push

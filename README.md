@@ -4,7 +4,7 @@ Osobisty system: codziennie rano wybiera z oferty XTB walory do kupienia i obser
 z widełkami cenowymi i uzasadnieniem. Nie składa zleceń. Bez płatnych API i bez n8n:
 dane zbiera darmowe GitHub Actions, a raport pisze Twój LLM (np. Claude) w zaplanowanym zadaniu.
 
-**Chcesz to u siebie? Zacznij od [`START.md`](START.md)** – kroki po forku i gotowy prompt dla LLM.
+**Chcesz to u siebie? Zacznij od [`START.md`](START.md)** – jak zrobić prywatną kopię i gotowy prompt dla LLM.
 
 ## Jak to działa
 
@@ -23,7 +23,8 @@ Liczby liczy kod. AI wyjaśnia i ocenia przyczyny, ale nie zmienia liczb.
 
 ## Konfiguracja
 
-- `config.yaml` – kapitał testowy, progi, uniwersum, lista obserwacyjna.
+- `config.yaml` – kapitał testowy, progi, uniwersum, lista obserwacyjna (ustawienia autora).
+- `config.user.yaml` – opcjonalnie Twoje ustawienia, nadpisują `config.yaml` (wzór: `config.user.przyklad.yaml`).
   Po zmianie listy GPW lub Europy (rewizje indeksów co kwartał) uruchom `python -m okazje.sprawdz_uniwersum`:
   pokaże symbole bez notowań w Yahoo, bez ostatniej sesji i poniżej progu płynności.
   Masz w XTB subkonto w EUR? Dopisz `EUR` do `kapital.subkonta_walutowe`, wtedy kod nie liczy 0,5% przewalutowania.
@@ -33,23 +34,11 @@ Liczby liczy kod. AI wyjaśnia i ocenia przyczyny, ale nie zmienia liczb.
 - Bez tego sekretu skrypt działa dalej, ale pomija insiderów (sygnał B) i flagi z EDGAR.
   Informuje o tym w `bledy` w `data/latest.json`, w logu i jako ostrzeżenie w przebiegu Actions.
 
-## Po forku
+## Własna kopia
 
-Fork nie dostaje sekretów ani zmiennych z oryginalnego repozytorium, a zaplanowane
-uruchomienia (`schedule`) są w forku domyślnie wyłączone. Po forku:
-
-1. **Włącz Actions:** zakładka *Actions* → „I understand my workflows, go ahead and enable them”.
-   Workflow „Dane dzienne” uruchomisz też ręcznie przyciskiem *Run workflow*.
-2. **Dodaj sekret `SEC_USER_AGENT`:** *Settings → Secrets and variables → Actions → New repository secret*,
-   wartość w formacie `nazwa-projektu twoj@email.pl`, np. `okazje-gieldowe jan.kowalski@example.com`.
-   Użyj **swojego** e-maila: SEC chce kontaktu do osoby, która faktycznie odpytuje serwery,
-   i może zablokować ruch bez poprawnego nagłówka.
-3. **Pozwól workflow zapisywać wyniki:** *Settings → Actions → General → Workflow permissions*
-   → „Read and write permissions” (workflow commituje `data/` do repozytorium).
-4. **Wyczyść dane autora:** *Actions → „Start po forku (czyści dane autora)” → Run workflow*,
-   wpisz `CZYSC`. Zostaje pusty dziennik, bez cudzych pozycji i historii.
-5. Dostosuj `config.yaml` (kapitał, kwota na pomysł, lista obserwacyjna).
-6. Uruchom ręcznie „Dane dzienne” i ustaw zaplanowane zadanie LLM według `START.md`.
+Rób prywatną kopię przez *Import repository*, nie fork: fork publicznego repozytorium jest zawsze publiczny,
+więc Twój dziennik byłby widoczny dla wszystkich. Kroki (sekrety, uprawnienia, `config.user.yaml`,
+pierwsze uruchomienie, aktualizacje z szablonu) są w [`START.md`](START.md).
 
 ## Lokalnie
 

@@ -41,20 +41,62 @@ def ostrzezenie_wyniki(data_wynikow: str, dzis: date, horyzont: int = DNI_PRZED_
     return ""
 
 
-def otwarte_pozycje(dziennik: Path) -> dict[str, dict]:
-    """Ticker -> ostatni wiersz 'kupno' bez późniejszej 'sprzedaży' z data/dziennik.csv."""
+def _liczba(x) -> float | None:
+    """'0,0292' / '0.0292' / '' -> float albo None."""
+    try:
+        return float(str(x).strip().replace(",", ".")) if str(x or "").strip() else None
+    except ValueError:
+        return None
+
+
+def _wiersze(dziennik: Path):
     if not dziennik.exists():
-        return {}
-    otwarte: dict[str, dict] = {}
+        return
     with dziennik.open(newline="", encoding="utf-8") as f:
         for w in csv.DictReader(f):
-            t = (w.get("ticker") or "").upper()
-            akcja = (w.get("akcja") or "").lower()
-            if akcja.startswith("kup"):
-                otwarte[t] = w
-            elif akcja.startswith("sprzed"):
-                otwarte.pop(t, None)
-    return otwarte
+            yield (w.get("ticker") or "").upper(), (w.get("akcja") or "").lower(), w
+
+
+def otwarte_pozycje(dziennik: Path) -> dict[str, dict]:
+    """Ticker -> otwarta pozycja z data/dziennik.csv, zsumowana ze wszystkich transz.
+
+    Wiersz pozycji to ostatni wiersz 'kupno' z nadpisanymi polami:
+    sztuk = suma kupionych minus sprzedanych, cena = średnia ważona kupna,
+    transze = liczba kupn, data_pierwszego_kupna.
+    'kupno' bez liczby sztuk to wpis wstępny: następne 'kupno' z liczbą sztuk go uzupełnia
+    (zastępuje), a nie dokłada drugą transzę.
+    'sprzedaz' z liczbą sztuk zmniejsza pozycję (częściowa sprzedaż); bez liczby sztuk,
+    albo gdy liczba sztuk pozycji jest nieznana, zamyka całą pozycję.
+    """
+    transze: dict[str, list[dict]] = {}
+    for t, akcja, w in _wiersze(dziennik):
+        if akcja.startswith("kup"):
+            lista = transze.setdefault(t, [])
+            tr = {"sztuk": _liczba(w.get("sztuk")), "cena": _liczba(w.get("cena")), "wiersz": w}
+            if lista and lista[-1]["sztuk"] is None:
+                lista[-1] = tr  # uzupełnienie wpisu wstępnego
+            else:
+                lista.append(tr)
+        elif akcja.startswith("sprzed") and transze.get(t):
+            szt, lista = _liczba(w.get("sztuk")), transze[t]
+            razem = None if any(x["sztuk"] is None for x in lista) else sum(x["sztuk"] for x in lista)
+            if szt is None or razem is None or szt >= razem - 1e-9:
+                transze.pop(t)
+            else:  # częściowa sprzedaż: proporcjonalnie, średnia cena się nie zmienia
+                for x in lista:
+                    x["sztuk"] *= (razem - szt) / razem
+    wynik = {}
+    for t, lista in transze.items():
+        w = dict(lista[-1]["wiersz"])
+        if all(x["sztuk"] is not None for x in lista):
+            szt = sum(x["sztuk"] for x in lista)
+            w["sztuk"] = round(szt, 6)
+            if szt > 0 and all(x["cena"] is not None for x in lista):
+                w["cena"] = round(sum(x["sztuk"] * x["cena"] for x in lista) / szt, 4)
+        w["transze"] = len(lista)
+        w["data_pierwszego_kupna"] = lista[0]["wiersz"].get("data", "")
+        wynik[t] = w
+    return wynik
 
 
 def ostrzezenia_koncentracji(kup: list[tuple[str, str]], pozycje: list[tuple[str, str]]) -> dict[str, str]:
@@ -73,16 +115,21 @@ def ostrzezenia_koncentracji(kup: list[tuple[str, str]], pozycje: list[tuple[str
 
 
 def sledzone(dziennik: Path) -> dict[str, dict]:
-    """Ostatni wpis 'zlecenie' lub 'kupno' na ticker, bez późniejszej sprzedaży/anulowania."""
-    if not dziennik.exists():
-        return {}
-    wynik: dict[str, dict] = {}
-    with dziennik.open(newline="", encoding="utf-8") as f:
-        for w in csv.DictReader(f):
-            t = (w.get("ticker") or "").upper()
-            akcja = (w.get("akcja") or "").lower()
-            if akcja.startswith(("kup", "zlecenie")):
-                wynik[t] = w
-            elif akcja.startswith(("sprzed", "anul")):
-                wynik.pop(t, None)
+    """Otwarte pozycje (jak otwarte_pozycje) plus oczekujące zlecenia kupna.
+
+    Zlecenie czeka do wiersza 'kupno' albo 'anulowane' dla tego tickera. Gdy jest też otwarta
+    pozycja (np. zlecenie dokupienia), zlecenie trafia do pola 'zlecenie' wiersza pozycji.
+    """
+    zlecenia: dict[str, dict] = {}
+    for t, akcja, w in _wiersze(dziennik):
+        if akcja.startswith("zlecenie"):
+            zlecenia[t] = w
+        elif akcja.startswith(("kup", "anul")):
+            zlecenia.pop(t, None)
+    wynik = otwarte_pozycje(dziennik)
+    for t, z in zlecenia.items():
+        if t in wynik:
+            wynik[t]["zlecenie"] = z
+        else:
+            wynik[t] = z
     return wynik

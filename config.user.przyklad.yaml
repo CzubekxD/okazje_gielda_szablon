@@ -1,0 +1,20 @@
+# Twoje ustawienia. Skopiuj ten plik jako config.user.yaml (w tym samym katalogu) i zmień, co chcesz.
+# Nadpisuje tylko to, co tu wpiszesz; resztę bierze z config.yaml autora.
+# Słowniki (kapital, progi) łączą się klucz po kluczu, listy zastępują listę autora w całości.
+# Szablon nie ma pliku config.user.yaml, więc cotygodniowa aktualizacja nigdy w nim nie zrobi konfliktu.
+# Pliku config.yaml nie edytuj: tam autor zmienia składy indeksów i domyślne progi.
+
+kapital:
+  kwota: 100                   # Twój kapitał testowy
+  wplata_miesieczna: 100
+  kwota_na_pomysl: 50
+  subkonta_walutowe: [USD]     # waluty, w których masz subkonto w XTB
+  podatek_belki: 0.19          # 0, jeśli kupujesz na IKE/IKZE
+
+uniwersum:
+  usa_dodatkowe: []            # spółki z USA spoza S&P 500, np. [KLAR, UPBD]
+
+lista_obserwacyjna: []
+#  - ticker: NVDA            # GPW z .WA (CDR.WA), Europa z sufiksem giełdy (SAP.DE)
+#    cena: 120               # cena zainteresowania
+#    notatka: "chcę mieć przy wycenie jak w 2024"

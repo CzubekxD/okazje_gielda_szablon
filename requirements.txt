@@ -1,4 +1,5 @@
 pandas>=2.2
+lxml>=5.0                  # pandas.read_html (skład S&P 500 z Wikipedii); nie polegamy na tym, że przyjdzie z yfinance
 yfinance>=0.2.50
 requests>=2.32
 pyyaml>=6.0

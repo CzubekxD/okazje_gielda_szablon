@@ -1,4 +1,6 @@
-# Konfiguracja systemu okazji giełdowych. Edytuj śmiało.
+# Konfiguracja systemu okazji giełdowych (ustawienia autora i domyślne progi).
+# Masz własną kopię z szablonu? Nie edytuj tego pliku: swoje ustawienia wpisz do config.user.yaml
+# (wzór: config.user.przyklad.yaml). Wtedy aktualizacje od autora przejdą bez konfliktów.
 
 kapital:
   waluta: PLN

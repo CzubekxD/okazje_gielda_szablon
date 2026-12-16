@@ -1,9 +1,12 @@
 name: Aktualizuj z szablonu
 
-# Dla testerów (fork repo-szablonu): raz w tygodniu pobiera nowy kod autora.
-# Nie rusza Twojego dziennika ani danych: w szablonie data/ się nie zmienia, więc nie ma czego nadpisać.
-# Gdy zmieniłeś te same linie co autor (np. w config.yaml), automat nic nie zrobi i zgłosi ostrzeżenie:
-# wtedy kliknij „Sync fork” na stronie repozytorium i rozwiąż konflikt.
+# Dla testerów (prywatna kopia repo-szablonu, patrz START.md): raz w tygodniu pobiera nowy kod autora
+# z publicznego szablonu i łączy go z Twoim repozytorium (git merge). Działa też w zwykłym forku.
+# Nie rusza Twojego dziennika ani danych: w szablonie data/ się nie zmienia, a Twoje ustawienia
+# trzymasz w config.user.yaml, którego szablon nie ma.
+# Gdy autor zmieni pliki w .github/workflows/, domyślny token Actions nie może ich zapisać.
+# Wtedy dodaj sekret AKTUALIZACJA_TOKEN (fine-grained token tylko do Twojego repo,
+# uprawnienia Contents i Workflows: Read and write) albo poproś LLM o aktualizację (START.md).
 
 on:
   schedule:
@@ -13,18 +16,41 @@ on:
 permissions:
   contents: write
 
+# Ta sama grupa co „Dane dzienne”, żeby oba nie pchały commitów naraz.
+concurrency:
+  group: dane-dzienne
+  cancel-in-progress: false
+
+env:
+  SZABLON: https://github.com/CzubekxD/okazje_gielda_szablon.git
+
 jobs:
   aktualizuj:
     if: github.repository != 'CzubekxD/okazje_gielda' && github.repository != 'CzubekxD/okazje_gielda_szablon'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.AKTUALIZACJA_TOKEN || github.token }}
       - name: Pobierz zmiany z szablonu
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          galaz=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)
-          if gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="$galaz" --jq .message; then
-            echo "Fork aktualny."
-          else
-            echo "::warning title=Aktualizacja wymaga kliknięcia::Nie udało się pobrać zmian automatycznie (konflikt albo zmiana w workflow). Otwórz repozytorium na GitHubie i kliknij Sync fork → Update branch."
+          git config user.name "okazje-bot"
+          git config user.email "okazje-bot@users.noreply.github.com"
+          git fetch -q "$SZABLON" main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Kod jest aktualny."
+            exit 0
+          fi
+          if ! git merge-base HEAD FETCH_HEAD > /dev/null; then
+            echo "::warning title=Brak wspólnej historii z szablonem::To repozytorium nie powstało przez import ani fork szablonu (np. „Use this template”), więc automat nie umie go aktualizować. Zrób kopię przez Import repository według START.md i przenieś do niej data/ i config.user.yaml."
+            exit 0
+          fi
+          if ! git merge --no-edit -m "Aktualizacja z szablonu" FETCH_HEAD; then
+            git merge --abort
+            echo "::warning title=Konflikt przy aktualizacji::Zmieniłeś te same linie co autor (pewnie w config.yaml). Przenieś swoje ustawienia do config.user.yaml albo poproś LLM o aktualizację z szablonu (START.md, sekcja Aktualizacje)."
+            exit 0
+          fi
+          if ! git push -q origin HEAD; then
+            echo "::warning title=Aktualizacja wymaga tokena::Autor zmienił pliki workflow, a domyślny token Actions nie może ich zapisać. Dodaj sekret AKTUALIZACJA_TOKEN albo poproś LLM o aktualizację z szablonu (START.md, sekcja Aktualizacje)."
           fi

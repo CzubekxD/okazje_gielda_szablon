@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   dane:
-    # Publiczny szablon nie zbiera danych, robią to dopiero forki testerów.
+    # Publiczny szablon nie zbiera danych, robią to dopiero prywatne kopie testerów.
     if: github.repository != 'CzubekxD/okazje_gielda_szablon'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,7 +32,7 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
           if [ -z "$SEC_USER_AGENT" ]; then
-            echo "::warning title=Brak SEC_USER_AGENT::Sekret SEC_USER_AGENT nie jest ustawiony, więc pomijam insiderów (sygnał B) i flagi z EDGAR. Instrukcja: README, sekcja Po forku."
+            echo "::warning title=Brak SEC_USER_AGENT::Sekret SEC_USER_AGENT nie jest ustawiony, więc pomijam insiderów (sygnał B) i flagi z EDGAR. Instrukcja: START.md, krok 1."
           fi
           python -m okazje.run
       - name: Zapisz wynik w repozytorium

@@ -7,16 +7,14 @@ from __future__ import annotations
 
 import logging
 
-import yaml
-
-from . import ceny, sesje
+from . import ceny, konfig, sesje
 from .run import KATALOG, zbuduj_uniwersum
 from .sygnaly import plynny
 
 
 def main() -> int:
     logging.basicConfig(level=logging.WARNING)
-    cfg = yaml.safe_load((KATALOG / "config.yaml").read_text())
+    cfg = konfig.wczytaj(KATALOG)
     cfg["uniwersum"] = {**cfg["uniwersum"], "usa": None, "usa_dodatkowe": []}
     cfg["lista_obserwacyjna"] = []
     lista = zbuduj_uniwersum(cfg, [])
