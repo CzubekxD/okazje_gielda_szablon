@@ -18,6 +18,10 @@ dane zbiera darmowe GitHub Actions, a raport pisze Twój LLM (np. Claude) w zapl
    i wezwania na GPW, pisze raport. Zasady raportu: `RAPORT.md`, prompt zadania: `START.md`.
 3. **Ty** wpisujesz widełki jako alarmy cenowe i zlecenia z limitem w XTB.
 4. **Dziennik**: `data/dziennik.csv` (transakcje), rozliczenie co tydzień.
+5. **Ewaluacja**, w tym samym przebiegu Actions: `python -m okazje.ewaluacja` porównuje każdy sygnał
+   (także niekupiony) i każdy Twój zakup z SPY i zapisuje `data/ewaluacja.json`; potem
+   `dashboard/generuj.py` odświeża dashboard portfela i jego historię w `data/portfel/`.
+   Pojęcia: `CONTEXT.md`, zasady: `docs/adr/`.
 
 Liczby liczy kod. AI wyjaśnia i ocenia przyczyny, ale nie zmienia liczb.
 

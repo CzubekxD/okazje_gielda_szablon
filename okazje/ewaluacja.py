@@ -1,0 +1,432 @@
+"""Ewaluacja: czy sygnały systemu i Twoje zakupy wypadają lepiej niż ETF na S&P 500 (SPY).
+
+Uruchomienie: python -m okazje.ewaluacja  ->  data/ewaluacja.json
+Słowniczek pojęć: CONTEXT.md (sygnał, benchmark, przewaga, okno, wynik widełek, portfel systemu, decyzja).
+Dlaczego tak: docs/adr/0001-etf-jako-baza-oceniamy-wszystkie-sygnaly.md.
+
+Zasady liczenia:
+- sygnał = pierwsze pojawienie się walora w raportach od dnia OD; ten sam walor w kolejnych raportach
+  to ten sam sygnał, nowy powstaje dopiero po PRZERWA raportach nieobecności,
+- wejście po otwarciu pierwszej sesji po notowaniu, na którym oparto sygnał,
+- okna 5/20/60 sesji: zwrot do zamknięcia ostatniej sesji okna, minus zwrot SPY w walucie sygnału
+  (SPY kupiony po otwarciu w dniu wejścia, sprzedany na zamknięciu w dniu końca okna),
+- wynik widełek: co pierwsze w 60 sesjach, poziom wyjścia czy cel; gdy oba w tej samej sesji, liczymy
+  wyjście (ostrożniej, bo z dziennych świec nie wiadomo, co było pierwsze),
+- bez kosztów przewalutowania (decyzja odłożona, ADR 0001).
+"""
+from __future__ import annotations
+
+import csv
+import json
+import logging
+import math
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pandas as pd
+
+from .sygnaly import POZIOMY
+
+log = logging.getLogger("okazje.ewaluacja")
+KATALOG = Path(__file__).resolve().parent.parent
+
+OD = "2026-12-15"        # pierwszy prawdziwy zakup; wcześniejsze raporty pomijamy
+OKNA = (5, 20, 60)       # sesje
+OKNO_GLOWNE = 20
+PRZERWA = 20             # tyle raportów bez waloru, żeby jego powrót był nowym sygnałem
+MIN_SYGNALOW = 30        # przed tym progiem liczby to szum, nie werdykt
+KWOTA_PLN = 50.0         # hipotetyczna kwota na każdy sygnał w portfelu systemu
+WIDELKI_SESJI = 60
+
+
+# --- sygnały -------------------------------------------------------------------------------
+
+def sygnaly_z_raportow(raporty: list[dict], od: str = OD, przerwa: int = PRZERWA) -> list[dict]:
+    """Raporty dzienne (data/daily/*.json) -> lista sygnałów, każdy z dnia pierwszego pojawienia."""
+    raporty = sorted((r for r in raporty if str(r.get("data", "")) >= od), key=lambda r: r["data"])
+    ostatnio: dict[tuple, int] = {}
+    wynik = []
+    for i, r in enumerate(raporty):
+        for k in r.get("kandydaci") or []:
+            klucz = (k["ticker"], k["rynek"])
+            if klucz not in ostatnio or i - ostatnio[klucz] - 1 >= przerwa:
+                wynik.append({
+                    "ticker": k["ticker"], "rynek": k["rynek"], "waluta": k.get("waluta", "USD"),
+                    "data": r["data"], "poziom": k.get("poziom", ""), "typy": k.get("sygnaly") or [],
+                    "data_notowania": (k.get("fakty") or {}).get("data_notowania") or r["data"],
+                    "widelki": k.get("widelki") or {},
+                })
+            ostatnio[klucz] = i
+    return wynik
+
+
+# --- ceny i waluty -----------------------------------------------------------------------------
+
+def _d(ts) -> str:
+    return str(pd.Timestamp(ts).date())
+
+
+def _na_dzien(seria: pd.Series | None, dzien) -> float:
+    """Ostatnia znana wartość serii w dniu `dzien` (albo pierwsza, gdy seria zaczyna się później)."""
+    if seria is None:
+        return 1.0
+    seria = seria.dropna()
+    przed = seria[seria.index <= pd.Timestamp(dzien)]
+    return float(przed.iloc[-1] if len(przed) else seria.iloc[0])
+
+
+def benchmark_w_walucie(spy: pd.DataFrame, kurs: pd.Series | None) -> pd.DataFrame:
+    """SPY (USD) przeliczony na walutę: kurs = jednostek waluty za 1 USD, dzień po dniu."""
+    if kurs is None:
+        return spy
+    k = kurs.reindex(kurs.index.union(spy.index)).sort_index().ffill().bfill().reindex(spy.index)
+    return spy[["Open", "High", "Low", "Close"]].mul(k, axis=0)
+
+
+def _pln_za_jednostke(kursy: dict, waluta: str, dzien) -> float:
+    """Ile złotych za 1 jednostkę waluty; kursy[w] = jednostek w za 1 USD (USD -> None)."""
+    return _na_dzien(kursy.get("PLN"), dzien) / _na_dzien(kursy.get(waluta), dzien)
+
+
+def _usd_za_jednostke(kursy: dict, waluta: str, dzien) -> float:
+    return 1.0 / _na_dzien(kursy.get(waluta), dzien)
+
+
+def _otwarcie_od(df: pd.DataFrame, dzien) -> float | None:
+    """Kurs otwarcia pierwszej sesji w dniu `dzien` albo po nim."""
+    po = df[df.index >= pd.Timestamp(dzien)]
+    if po.empty:
+        return None
+    o = po["Open"].iloc[0]
+    return float(o if o and not math.isnan(o) else po["Close"].iloc[0])
+
+
+def _zamkniecie_do(df: pd.DataFrame, dzien) -> float | None:
+    """Kurs zamknięcia ostatniej sesji w dniu `dzien` albo przed nim."""
+    przed = df[df.index <= pd.Timestamp(dzien)]
+    return None if przed.empty else float(przed["Close"].iloc[-1])
+
+
+def _zwrot(koniec, poczatek) -> float | None:
+    if koniec is None or not poczatek:
+        return None
+    return koniec / poczatek - 1
+
+
+def _przewaga(a, b) -> float | None:
+    return None if a is None or b is None else a - b
+
+
+# --- ocena jednego sygnału --------------------------------------------------------------------
+
+def oce_sygnal(s: dict, cena: pd.DataFrame | None, bench: pd.DataFrame) -> dict:
+    """Wynik sygnału: okna 5/20/60 vs benchmark (już w walucie sygnału), widełki, strefa zakupu."""
+    w = {k: s[k] for k in ("ticker", "rynek", "waluta", "data", "poziom", "typy")}
+    w.update(status="czeka", data_wejscia=None, cena_wejscia=None,
+             okna={str(n): None for n in OKNA}, widelki={"wynik": "w_toku"}, strefa_trafiona=None)
+    if cena is None or cena.empty:
+        w["status"] = "brak_notowan"
+        return w
+    po = cena[cena.index > pd.Timestamp(s["data_notowania"])]
+    if po.empty:
+        return w
+    wejscie = _otwarcie_od(po, po.index[0])
+    if not wejscie:
+        return w
+    w.update(status="ocena", data_wejscia=_d(po.index[0]), cena_wejscia=round(wejscie, 4))
+    spy_wejscie = _otwarcie_od(bench, po.index[0])
+
+    for n in OKNA:
+        if len(po) >= n:
+            dzien = po.index[n - 1]
+            zwrot = _zwrot(float(po["Close"].iloc[n - 1]), wejscie)
+            zwrot_spy = _zwrot(_zamkniecie_do(bench, dzien), spy_wejscie)
+            w["okna"][str(n)] = {"data": _d(dzien), "zwrot": zwrot, "zwrot_spy": zwrot_spy,
+                                 "przewaga": _przewaga(zwrot, zwrot_spy)}
+
+    widelki = s.get("widelki") or {}
+    wyjscie, cel = widelki.get("wyjscie_ze_strata"), widelki.get("cel")
+    if wyjscie is None or cel is None:
+        w["widelki"] = {"wynik": "brak"}
+    else:
+        okno = po.iloc[:WIDELKI_SESJI]
+        for j, (dzien, r) in enumerate(okno.iterrows()):
+            if r["Low"] <= wyjscie:
+                w["widelki"] = {"wynik": "wyjscie", "data": _d(dzien), "sesji": j + 1,
+                                "cena": float(min(r["Open"], wyjscie))}
+                break
+            if r["High"] >= cel:
+                w["widelki"] = {"wynik": "cel", "data": _d(dzien), "sesji": j + 1,
+                                "cena": float(max(r["Open"], cel))}
+                break
+        else:
+            if len(okno) >= WIDELKI_SESJI:
+                w["widelki"] = {"wynik": "nic", "data": _d(okno.index[-1]), "sesji": len(okno),
+                                "cena": float(okno["Close"].iloc[-1])}
+
+    strefa_do, waznosc = widelki.get("strefa_do"), int(widelki.get("waznosc_sesji") or 5)
+    if strefa_do is not None:
+        okno = po.iloc[:waznosc]
+        if (okno["Low"] <= strefa_do).any():
+            w["strefa_trafiona"] = True
+        elif len(okno) >= waznosc:
+            w["strefa_trafiona"] = False
+    return w
+
+
+# --- podsumowanie ----------------------------------------------------------------------------------
+
+def podsumuj(wyniki: list[dict], min_sygnalow: int = MIN_SYGNALOW) -> dict:
+    wg_poziomu = {}
+    for p in POZIOMY:
+        wg_poziomu[p] = {}
+        for n in OKNA:
+            przewagi = [w["okna"][str(n)]["przewaga"] for w in wyniki
+                        if w["poziom"] == p and w["okna"].get(str(n))
+                        and w["okna"][str(n)].get("przewaga") is not None]
+            wg_poziomu[p][str(n)] = {
+                "ocenionych": len(przewagi),
+                "srednia_przewaga": sum(przewagi) / len(przewagi) if przewagi else None,
+                "dodatnich": sum(x > 0 for x in przewagi),
+            }
+    ocenione = sum(1 for w in wyniki if (w["okna"].get(str(OKNO_GLOWNE)) or {}).get("przewaga") is not None)
+    widelki = {k: 0 for k in ("cel", "wyjscie", "nic", "w_toku")}
+    for w in wyniki:
+        if w["widelki"]["wynik"] in widelki:
+            widelki[w["widelki"]["wynik"]] += 1
+    return {"sygnalow": len(wyniki), f"ocenionych_{OKNO_GLOWNE}": ocenione,
+            "wystarczajaco": ocenione >= min_sygnalow, "min_sygnalow": min_sygnalow,
+            "wg_poziomu": wg_poziomu, "widelki": widelki}
+
+
+# --- portfel systemu: KWOTA_PLN na każdy sygnał ------------------------------------------------------
+
+def _kalendarz(od, ramki: list[pd.DataFrame]) -> pd.DatetimeIndex:
+    idx = pd.DatetimeIndex([])
+    for r in ramki:
+        if r is not None and not r.empty:
+            idx = idx.union(r.index)
+    return idx[idx >= pd.Timestamp(od)]
+
+
+def _na_kalendarz(seria: pd.Series | None, dni: pd.DatetimeIndex, domyslnie: float = 1.0) -> pd.Series:
+    """Seria przeniesiona na kalendarz `dni`: ostatnia znana wartość (na początku pierwsza dostępna)."""
+    if seria is None:
+        return pd.Series(domyslnie, index=dni)
+    seria = seria.dropna()
+    return seria.reindex(seria.index.union(dni)).sort_index().ffill().bfill().reindex(dni)
+
+
+def _spy_wejscie(spy: pd.DataFrame, dzien) -> float:
+    """Cena SPY przy wejściu: otwarcie w dniu `dzien` lub po nim, a gdy jeszcze go nie ma, ostatnie zamknięcie."""
+    return _otwarcie_od(spy, dzien) or _zamkniecie_do(spy, dzien) or float(spy["Close"].iloc[0])
+
+
+def portfel_systemu(pary: list[tuple[dict, dict]], ceny: dict, spy: pd.DataFrame, kursy: dict,
+                    kwota: float = KWOTA_PLN) -> list[dict]:
+    """Seria dzienna w złotych: ile byłoby z `kwota` na każdy sygnał vs to samo w SPY.
+
+    Pozycja jest sprzedawana według widełek (cel/wyjście) albo po 60 sesjach; potem trzyma gotówkę.
+    """
+    pary = [(s, w) for s, w in pary if w["status"] == "ocena"]
+    if not pary:
+        return []
+    spy_pln = benchmark_w_walucie(spy, kursy.get("PLN"))
+    dni = _kalendarz(min(w["data_wejscia"] for _, w in pary),
+                     [spy] + [ceny.get((s["ticker"], s["rynek"])) for s, _ in pary])
+    usdpln = _na_kalendarz(kursy.get("PLN"), dni)
+    spy_zamk = _na_kalendarz(spy_pln["Close"], dni)
+    wplacone = pd.Series(0.0, index=dni)
+    system = pd.Series(0.0, index=dni)
+    bench = pd.Series(0.0, index=dni)
+    for s, w in pary:
+        wejscie = pd.Timestamp(w["data_wejscia"])
+        pln = usdpln / _na_kalendarz(kursy.get(s["waluta"]), dni)  # złotych za 1 jednostkę waluty
+        sztuk = kwota / (w["cena_wejscia"] * pln[pln.index >= wejscie].iloc[0])
+        spy_sztuk = kwota / _spy_wejscie(spy_pln, wejscie)
+        wartosc = sztuk * _na_kalendarz(ceny[(s["ticker"], s["rynek"])]["Close"], dni) * pln
+        wartosc_spy = spy_sztuk * spy_zamk
+        koniec = w["widelki"].get("data")
+        if koniec:
+            k = pd.Timestamp(koniec)
+            po = dni >= k
+            if po.any():
+                pierwszy = dni[po][0]
+                wartosc[po] = sztuk * w["widelki"]["cena"] * pln[pierwszy]
+                wartosc_spy[po] = wartosc_spy[pierwszy]
+        aktywne = dni >= wejscie
+        system[aktywne] += wartosc[aktywne]
+        bench[aktywne] += wartosc_spy[aktywne]
+        wplacone[aktywne] += kwota
+    return [{"data": _d(d), "wplacone": round(float(wplacone[d]), 2), "system": round(float(system[d]), 2),
+             "spy": round(float(bench[d]), 2)} for d in dni]
+
+
+# --- decyzje: prawdziwe zakupy z dziennika -------------------------------------------------------------
+
+def _liczba(x) -> float | None:
+    try:
+        v = float(str(x).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def _transze(wiersze: list[dict]) -> list[dict]:
+    """Kupna z liczbą sztuk jako osobne transze; sprzedaż zamyka je po kolei (FIFO)."""
+    from .ceny import rynek_z_symbolu
+
+    otwarte: list[dict] = []
+    zamkniete: list[dict] = []
+    for w in wiersze:
+        akcja = (w.get("akcja") or "").strip().lower()
+        ticker, rynek = rynek_z_symbolu((w.get("ticker") or "").strip())
+        rynek = (w.get("rynek") or "").strip() or rynek
+        cena, sztuk = _liczba(w.get("cena")), _liczba(w.get("sztuk"))
+        if akcja == "kupno" and cena and sztuk:
+            otwarte.append({"ticker": ticker, "rynek": rynek, "waluta": (w.get("waluta") or "USD").strip(),
+                            "data": w["data"], "cena": cena, "sztuk": sztuk})
+        elif akcja in ("sprzedaz", "sprzedaż") and cena:
+            zostalo = sztuk if sztuk else math.inf
+            for t in [t for t in otwarte if t["ticker"] == ticker]:
+                if zostalo <= 1e-12:
+                    break
+                ile = min(t["sztuk"], zostalo)
+                zamkniete.append(dict(t, sztuk=ile, data_sprzedazy=w["data"], cena_sprzedazy=cena))
+                t["sztuk"] -= ile
+                zostalo -= ile
+            otwarte = [t for t in otwarte if t["sztuk"] > 1e-12]
+    return zamkniete + otwarte
+
+
+def decyzje(wiersze: list[dict], ceny: dict, spy: pd.DataFrame, kursy: dict) -> dict:
+    """Twoje zakupy vs te same pieniądze w SPY tego samego dnia; seria w USD jak w XTB."""
+    pozycje = []
+    for t in _transze(wiersze):
+        df = ceny.get((t["ticker"], t["rynek"]))
+        zamknieta = "data_sprzedazy" in t
+        spy_kupno = _spy_wejscie(spy, t["data"])
+        if zamknieta:
+            koniec, koniec_spy = t["cena_sprzedazy"], _zamkniecie_do(spy, t["data_sprzedazy"])
+        else:
+            koniec = None if df is None or df.empty else float(df["Close"].iloc[-1])
+            koniec_spy = float(spy["Close"].iloc[-1])
+        zwrot, zwrot_spy = _zwrot(koniec, t["cena"]), _zwrot(koniec_spy, spy_kupno)
+        pozycje.append(dict(t, otwarta=not zamknieta, zwrot=zwrot, zwrot_spy=zwrot_spy,
+                            przewaga=_przewaga(zwrot, zwrot_spy)))
+
+    seria = []
+    if pozycje:
+        dni = _kalendarz(min(p["data"] for p in pozycje),
+                         [spy] + [ceny.get((p["ticker"], p["rynek"])) for p in pozycje])
+        for d in dni:
+            ty = bench = wplacone = 0.0
+            for p in pozycje:
+                if pd.Timestamp(p["data"]) > d:
+                    continue
+                kwota_usd = p["cena"] * p["sztuk"] * _usd_za_jednostke(kursy, p["waluta"], p["data"])
+                spy_sztuk = kwota_usd / _spy_wejscie(spy, p["data"])
+                df = ceny.get((p["ticker"], p["rynek"]))
+                if not p["otwarta"] and d >= pd.Timestamp(p["data_sprzedazy"]):
+                    dz, kurs = pd.Timestamp(p["data_sprzedazy"]), p["cena_sprzedazy"]
+                else:
+                    dz = d
+                    kurs = (_zamkniecie_do(df, d) if df is not None and not df.empty else None) or p["cena"]
+                ty += p["sztuk"] * kurs * _usd_za_jednostke(kursy, p["waluta"], dz)
+                bench += spy_sztuk * _zamkniecie_do(spy, dz)
+                wplacone += kwota_usd
+            seria.append({"data": _d(d), "wplacone": round(wplacone, 2), "ty": round(ty, 4),
+                          "spy": round(bench, 4)})
+    return {"waluta": "USD", "pozycje": pozycje, "seria": seria}
+
+
+# --- uruchomienie ----------------------------------------------------------------------------------
+
+def _zaokraglij(x):
+    if isinstance(x, float):
+        return None if math.isnan(x) else round(x, 6)
+    if isinstance(x, dict):
+        return {k: _zaokraglij(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_zaokraglij(v) for v in x]
+    return x
+
+
+def wczytaj_raporty(katalog: Path) -> list[dict]:
+    raporty = []
+    for f in sorted((katalog / "data" / "daily").glob("*.json")):
+        try:
+            raporty.append(json.loads(f.read_text(encoding="utf-8")))
+        except (ValueError, OSError) as e:
+            log.warning("%s: %s", f.name, e)
+    return raporty
+
+
+def main(teraz: datetime | None = None) -> dict:
+    from . import ceny as modul_cen
+    from . import sesje
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    teraz = teraz or datetime.now(timezone.utc)
+    bledy: list[str] = []
+    sygnaly = sygnaly_z_raportow(wczytaj_raporty(KATALOG))
+    plik_dziennika = KATALOG / "data" / "dziennik.csv"
+    wiersze = list(csv.DictReader(plik_dziennika.open(encoding="utf-8"))) if plik_dziennika.exists() else []
+    transze = _transze(wiersze)
+
+    walory = {(s["ticker"], s["rynek"]) for s in sygnaly} | {(t["ticker"], t["rynek"]) for t in transze}
+    daty = [s["data_notowania"] for s in sygnaly] + [t["data"] for t in transze] or [OD]
+    start = (date.fromisoformat(min(daty)[:10]) - timedelta(days=10)).isoformat()
+    koniec = (teraz + timedelta(days=1)).date().isoformat()
+
+    symbole = {modul_cen.symbol_yahoo(t, r): (t, r) for t, r in walory}
+    symbole.update({"SPY": ("SPY", "USA"), "USDPLN=X": ("USDPLN", "FX"), "EURUSD=X": ("EURUSD", "FX")})
+    ramki = modul_cen._pobierz_paczki(list(symbole), bledy, start=start, end=koniec)
+    ceny = {}
+    for sym, df in ramki.items():
+        t, r = symbole[sym]
+        df.index = pd.DatetimeIndex(df.index).tz_localize(None)
+        ceny[(t, r)] = sesje.obetnij_niepelna(df, "USA" if r == "FX" else r, teraz)
+
+    spy = ceny.pop(("SPY", "USA"), None)
+    if spy is None or spy.empty:
+        raise SystemExit("Brak notowań SPY: nie ma z czym porównać")
+    usdpln, eurusd = ceny.pop(("USDPLN", "FX"), None), ceny.pop(("EURUSD", "FX"), None)
+    kursy = {"USD": None,
+             "PLN": usdpln["Close"] if usdpln is not None and not usdpln.empty else None,
+             "EUR": 1 / eurusd["Close"] if eurusd is not None and not eurusd.empty else None}
+    for waluta in ("PLN", "EUR"):
+        if kursy[waluta] is None:
+            zapas = {"PLN": 4.0, "EUR": 0.92}[waluta]
+            kursy[waluta] = pd.Series(zapas, index=spy.index)
+            bledy.append(f"brak kursu {waluta} za USD, przyjęto {zapas}")
+
+    pary = []
+    for s in sygnaly:
+        bench = benchmark_w_walucie(spy, kursy.get(s["waluta"]))
+        pary.append((s, oce_sygnal(s, ceny.get((s["ticker"], s["rynek"])), bench)))
+    wyniki = [w for _, w in pary]
+    braki = sorted({w["ticker"] for w in wyniki if w["status"] == "brak_notowan"})
+    if braki:
+        bledy.append(f"brak notowań: {', '.join(braki)}")
+
+    wynik = _zaokraglij({
+        "wygenerowano": teraz.isoformat(timespec="seconds"),
+        "od": OD, "benchmark": "SPY", "okna": list(OKNA), "okno_glowne": OKNO_GLOWNE,
+        "kwota_na_sygnal_pln": KWOTA_PLN,
+        "podsumowanie": podsumuj(wyniki),
+        "sygnaly": wyniki,
+        "portfel_systemu": portfel_systemu(pary, ceny, spy, kursy),
+        "decyzje": decyzje(wiersze, ceny, spy, kursy),
+        "bledy": bledy,
+    })
+    (KATALOG / "data" / "ewaluacja.json").write_text(json.dumps(wynik, ensure_ascii=False, indent=1),
+                                                     encoding="utf-8")
+    p = wynik["podsumowanie"]
+    log.info("Ewaluacja: %d sygnałów, ocenionych w %d sesjach: %d; błędy: %d",
+             p["sygnalow"], OKNO_GLOWNE, p[f"ocenionych_{OKNO_GLOWNE}"], len(bledy))
+    return wynik
+
+
+if __name__ == "__main__":
+    main()

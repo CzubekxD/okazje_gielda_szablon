@@ -25,7 +25,8 @@ jobs:
         run: |
           head -n 1 data/dziennik.csv > /tmp/naglowek.csv
           cp /tmp/naglowek.csv data/dziennik.csv
-          rm -f data/latest.json data/daily/*.json
+          rm -f data/latest.json data/daily/*.json data/ewaluacja.json
+          rm -rf data/portfel
           touch data/daily/.gitkeep
       - name: Zapisz
         run: |
