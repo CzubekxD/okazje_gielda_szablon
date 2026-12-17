@@ -13,6 +13,14 @@ kapital:
   podatek_belki: 0.19          # od zysku; 0 jeśli kupujesz na IKE/IKZE
   min_zysk_netto: 0.05         # poniżej tego zysku netto przy celu pomysł = nieopłacalny
 
+# Rotacja kapitału: kiedy sprzedać pozycję, żeby sfinansować nowy KUP (okazje/rotacja.py).
+# tryb "cien": liczone tylko na wirtualnej gotówce w data/rotacja/cien.json, bez wpływu na raport.
+rotacja:
+  tryb: cien
+  okno_sesji: {A: 60, B: 126, C: 20, D: 60}  # jak długo sygnał daje przewagę (sesje)
+  min_sesji: 5                 # minimalny czas trzymania przed rotacją (poza złamaną tezą)
+  maks_na_tydzien: 1           # najwyżej tyle rotacji w ciągu 7 dni
+
 progi:
   przecena_1_sesja: -0.12      # typ C: spadek o 12% w jednej sesji
   przecena_20_sesji: -0.25     # typ C: spadek o 25% w 20 sesjach

@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import ceny, konfig, kontekst, sesje
+from . import ceny, konfig, kontekst, rotacja, sesje
 from .sygnaly import (POZIOMY, Kandydat, plynny, policz_widelki, sygnal_insiderzy, sygnal_lista,
                       sygnal_przecena, ustal_poziom, wielkosc_pozycji)
 
@@ -172,6 +172,18 @@ def main(dzis: date | None = None) -> dict:
     (out / "daily" / f"{dzis.isoformat()}.json").write_text(tekst)
     (out / "latest.json").write_text(tekst)
     log.info("Kandydaci: %s; błędy: %d", wynik["statystyki"]["wg_poziomu"], len(bledy))
+
+    # Rotacja kapitału w cieniu: wirtualne portfele z rotacją i bez (data/rotacja/cien.json).
+    # Błąd tu nie może zablokować danych dziennych; poranny raport tego pliku nie czyta.
+    try:
+        r = rotacja.ustawienia(cfg)
+        sesja = max((f["data_notowania"] for f in podsum.values()), default=dzis.isoformat())
+        rotacja.krok_cienia(out / "rotacja" / "cien.json", sesja, {t: f for (t, _), f in podsum.items()},
+                            {k.ticker: k.flagi for k in kandydaci.values() if k.flagi},
+                            wynik["kandydaci"], wynik["sledzone"],
+                            list(kontekst.wiersze_dziennika(out / "dziennik.csv")), cfg["kapital"], kursy, r)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Rotacja w cieniu: %s", e)
     return wynik
 
 

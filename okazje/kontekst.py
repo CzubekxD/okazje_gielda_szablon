@@ -57,6 +57,12 @@ def _wiersze(dziennik: Path):
             yield (w.get("ticker") or "").upper(), (w.get("akcja") or "").lower(), w
 
 
+def wiersze_dziennika(dziennik: Path):
+    """Wszystkie wiersze data/dziennik.csv jako słowniki."""
+    for _, _, w in _wiersze(dziennik):
+        yield w
+
+
 def otwarte_pozycje(dziennik: Path) -> dict[str, dict]:
     """Ticker -> otwarta pozycja z data/dziennik.csv, zsumowana ze wszystkich transz.
 

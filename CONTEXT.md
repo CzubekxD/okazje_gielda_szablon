@@ -52,3 +52,18 @@ _Unikaj_: transakcja (gdy chodzi o ocenę), trade
 **Zakup poza systemem**:
 Zakup z własnego pomysłu, spoza raportu; nie trafia do dziennika ani do ewaluacji.
 _Unikaj_: fun portfel
+
+**Okno przewagi**:
+Liczba sesji od zakupu, przez którą sygnał danego typu daje przewagę (config `rotacja.okno_sesji`, np. C 20, B 126); inne niż okno ewaluacji.
+_Unikaj_: horyzont
+
+**Pozycja do rotacji**:
+Otwarta pozycja, której okno przewagi minęło bez TP ani SL. Zostaje do TP/SL, ale jako pierwsza finansuje nowy KUP, gdy brak gotówki.
+_Unikaj_: martwa pozycja
+
+**Złamana teza**:
+Po zakupie pojawiła się czerwona flaga (np. NT 10-Q); pozycja może finansować KUP nawet przed upływem 5 sesji.
+
+**Rotacja**:
+Sprzedaż pozycji do rotacji albo ze złamaną tezą, żeby kupić nowy KUP; najwyżej 1 na tydzień, gdy zysk netto nowego przy celu pokrywa próg 5% plus koszt zamiany.
+_Unikaj_: przerzucanie, zamiana na lepszą
