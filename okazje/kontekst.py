@@ -12,16 +12,28 @@ log = logging.getLogger(__name__)
 DNI_PRZED_WYNIKAMI = 7
 
 
-def dane_spolki(symbol: str) -> dict:
-    """{'branza', 'sektor', 'data_wynikow'}; puste pola, gdy Yahoo nie ma danych."""
-    wynik = {"sektor": "", "branza": "", "data_wynikow": ""}
+def dane_spolki(symbol: str, z_historia: bool = False) -> dict:
+    """{'branza', 'sektor', 'data_wynikow', 'finanse', 'wyniki_przeszle'}; puste pola, gdy Yahoo nie ma danych.
+
+    z_historia=True dociąga też daty minionych wyników (bramka wiadomości dla przecen).
+    """
+    wynik = {"sektor": "", "branza": "", "data_wynikow": "", "finanse": {}, "wyniki_przeszle": []}
     t = yf.Ticker(symbol)
     try:
         info = t.info or {}
         wynik["sektor"] = info.get("sector", "") or ""
         wynik["branza"] = info.get("industry", "") or ""
+        wynik["finanse"] = {"zysk_netto": info.get("netIncomeToCommon"), "ebitda": info.get("ebitda"),
+                            "dlug": info.get("totalDebt"), "gotowka": info.get("totalCash")}
     except Exception as e:  # noqa: BLE001
         log.info("info %s: %s", symbol, e)
+    if z_historia:
+        try:
+            df = t.get_earnings_dates(limit=12)
+            dzis = date.today().isoformat()
+            wynik["wyniki_przeszle"] = sorted(str(d)[:10] for d in df.index if str(d)[:10] <= dzis)
+        except Exception as e:  # noqa: BLE001
+            log.info("daty wyników %s: %s", symbol, e)
     try:
         kal = t.calendar or {}
         daty = kal.get("Earnings Date") or []

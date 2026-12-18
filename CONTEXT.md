@@ -16,6 +16,17 @@ _Unikaj_: sygnał (gdy chodzi o rodzaj powodu)
 Etykieta kandydata mówiąca, co z nim zrobić: kup, obserwuj, obserwuj_ryzyko albo budzik.
 _Unikaj_: ocena, rekomendacja
 
+**Spadek ponad rynek**:
+Zmiana kursu walora minus zmiana indeksu jego rynku (SPY, WIG, Euro Stoxx 50) w tym samym czasie; to od niej zależy typ C, a nie od surowego spadku.
+_Unikaj_: przecena (gdy chodzi o liczbę)
+
+**Bramka wiadomości**:
+Reguła, która nie dopuszcza do typu C spadku z wiadomością firmową (wyniki, raport 8-K); rozstrzyga ją kod na danych, LLM może tylko skomentować.
+_Unikaj_: filtr newsów, klasyfikacja przyczyny
+
+**Informacja insiderska**:
+Typ B pokazywany tylko jako informacja (kto kupił i po jakiej cenie), nigdy z poziomem kup.
+
 **Widełki**:
 Strefa zakupu, poziom wyjścia i cel podane w raporcie dla kandydata.
 _Unikaj_: stop, TP, zakres
@@ -25,6 +36,14 @@ _Unikaj_: stop, TP, zakres
 **Sygnał**:
 Pierwsze pojawienie się walora jako kandydata; kolejne dni na liście to ten sam sygnał, a nowy powstaje dopiero po 20 sesjach nieobecności.
 _Unikaj_: alert, rekomendacja
+
+**Wersja reguł**:
+Numer zestawu reguł, według którego powstał sygnał; sygnały z różnych wersji oceniamy osobno.
+_Unikaj_: wersja systemu
+
+**Wariant**:
+Inna reguła wejścia lub wyjścia liczona równolegle dla tych samych sygnałów na wirtualnych pieniądzach, żeby porównać ją z regułą główną.
+_Unikaj_: test A/B (jako nazwa obiektu), strategia
 
 **Benchmark**:
 SPY przeliczony na walutę sygnału; to, co miałby Mati, wkładając te same pieniądze tego samego dnia w ETF na S&P 500.

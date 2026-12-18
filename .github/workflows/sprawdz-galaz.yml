@@ -1,0 +1,36 @@
+name: Sprawdzenie gałęzi roboczej
+
+# Testy i jeden przebieg okazje.run na gałęziach roboczych, bez zapisu danych do repozytorium.
+on:
+  push:
+    branches: ["claude/**"]
+    paths-ignore: ["data/**", "**.md"]
+
+jobs:
+  sprawdz:
+    if: github.repository != 'CzubekxD/okazje_gielda_szablon'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Przebieg na dzisiejszych danych (bez zapisu)
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          python -m okazje.run
+          python - <<'PY'
+          import json
+          d = json.load(open("data/latest.json"))
+          print("wersja", d.get("wersja_regul"), "statystyki", d["statystyki"])
+          print("tapniecie", d.get("tapniecie_rynku"))
+          print("odrzucone", d.get("odrzucone_przeceny"))
+          for k in d["kandydaci"]:
+              print(k["poziom"], k["ticker"], k["rynek"], k["sygnaly"], k["powody"], k["widelki"], k.get("insider"), k["flagi"])
+          print("bledy", d["liczba_bledow"], d["bledy"][:10])
+          PY

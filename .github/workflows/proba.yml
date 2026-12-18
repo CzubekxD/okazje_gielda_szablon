@@ -1,0 +1,39 @@
+name: Próba reguł na historii
+
+# Jednorazowe sprawdzenie reguł przeceny v1 vs v2 na danych z ostatnich lat (okazje/proba.py).
+# Odpala się na gałęziach roboczych przy zmianie próby albo ręcznie; wynik commituje do data/proba/.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["okazje/proba.py", ".github/workflows/proba.yml"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  proba:
+    if: github.repository != 'CzubekxD/okazje_gielda_szablon'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - run: python -m okazje.proba
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proba-sygnaly
+          path: data/proba/sygnaly.json
+      - name: Zapisz wynik
+        run: |
+          git config user.name "okazje-bot"
+          git config user.email "okazje-bot@users.noreply.github.com"
+          git add data/proba/wynik.json
+          git diff --cached --quiet || git commit -m "Próba reguł v1 vs v2 na historii"
+          git pull --rebase -q origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

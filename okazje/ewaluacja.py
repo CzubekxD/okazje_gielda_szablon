@@ -55,6 +55,7 @@ def sygnaly_z_raportow(raporty: list[dict], od: str = OD, przerwa: int = PRZERWA
                     "data": r["data"], "poziom": k.get("poziom", ""), "typy": k.get("sygnaly") or [],
                     "data_notowania": (k.get("fakty") or {}).get("data_notowania") or r["data"],
                     "widelki": k.get("widelki") or {},
+                    "wersja_regul": k.get("wersja_regul") or r.get("wersja_regul") or "v1",
                 })
             ostatnio[klucz] = i
     return wynik

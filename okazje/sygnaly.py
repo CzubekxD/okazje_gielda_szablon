@@ -1,10 +1,25 @@
-"""Sygnały A–D, bramki ryzyka, widełki i wielkość pozycji. Wszystkie liczby liczy kod."""
+"""Sygnały A–D, bramki ryzyka, widełki i wielkość pozycji. Wszystkie liczby liczy kod.
+
+Reguły v2 (grilling 16–17.12.2026, raporty „Skuteczność sygnałów okazji” i „Cel i wyjście po przecenie”):
+- C liczy spadek ponad rynek (akcja minus indeks jej rynku), a spadek z wiadomością firmową
+  (wyniki, 8-K) zatrzymuje bramka wiadomości,
+- C to jedyny typ z poziomem kup; B (insiderzy) jest tylko informacją z ceną zakupu insidera,
+- widełki C: cel = niższe z (1/3 spadku, wejście + 1,5×ATR20), stop tylko awaryjny
+  (dalsze z −15% i −3×ATR20, nie dalej niż −25%), wyjście czasowe po 20 sesjach.
+"""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 POZIOMY = ["kup", "obserwuj", "obserwuj_ryzyko", "budzik"]
+WERSJA_REGUL = "v2"
+WYJSCIE_CZASOWE_SESJI = 20
+# 8-K z tymi punktami to wiadomość firmowa (wyniki, umowy, przejęcia, zarząd, sprawozdania, inne zdarzenia).
+# Pomijamy 3.02, 5.03–5.08 i 9.01 (formalności i same załączniki).
+PUNKTY_8K_WIADOMOSC = {"1.01", "1.02", "1.03", "1.05", "2.01", "2.02", "2.03", "2.04", "2.05", "2.06",
+                       "3.01", "4.01", "4.02", "5.01", "5.02", "7.01", "8.01"}
 
 
 @dataclass
@@ -25,6 +40,8 @@ class Kandydat:
     sektor: str = ""
     branza: str = ""
     data_wynikow: str = ""
+    insider: dict = field(default_factory=dict)
+    wersja_regul: str = WERSJA_REGUL
 
 
 def _pct(x: float) -> str:
@@ -38,13 +55,90 @@ def plynny(f: dict, waluta: str, progi: dict) -> bool:
 
 
 def sygnal_przecena(k: Kandydat, progi: dict) -> None:
+    """Typ C: spadek ponad rynek (akcja minus indeks rynku) w 1 albo 20 sesjach.
+
+    Bez danych indeksu (fakty rynek_1s / rynek_20s) liczy spadek surowy i mówi o tym w powodach.
+    """
     f = k.fakty
-    if f["zmiana_1s"] <= progi["przecena_1_sesja"]:
-        k.sygnaly.append("C")
-        k.powody.append(f"spadek {_pct(f['zmiana_1s'])} w jednej sesji")
-    elif f["zmiana_20s"] <= progi["przecena_20_sesji"]:
-        k.sygnaly.append("C")
-        k.powody.append(f"spadek {_pct(f['zmiana_20s'])} w 20 sesjach")
+    r1, r20 = f.get("rynek_1s"), f.get("rynek_20s")
+    bez_indeksu = r1 is None or r20 is None or any(isinstance(x, float) and math.isnan(x) for x in (r1, r20))
+    w1 = f["zmiana_1s"] - (0.0 if bez_indeksu else r1)
+    w20 = f["zmiana_20s"] - (0.0 if bez_indeksu else r20)
+    dopisek = " (brak danych indeksu: spadek surowy)" if bez_indeksu else ""
+    if w1 <= progi["przecena_1_sesja"]:
+        rodzaj, spadek, opis = "1s", f["zmiana_1s"], f"spadek {_pct(f['zmiana_1s'])} w jednej sesji"
+        wzgl, rynek = w1, r1
+    elif w20 <= progi["przecena_20_sesji"]:
+        rodzaj, spadek, opis = "20s", f["zmiana_20s"], f"spadek {_pct(f['zmiana_20s'])} w 20 sesjach"
+        wzgl, rynek = w20, r20
+    else:
+        return
+    if not bez_indeksu:
+        opis += f", {_pct(wzgl)} ponad rynek (indeks {_pct(rynek)})"
+    k.sygnaly.append("C")
+    k.powody.append(opis + dopisek)
+    f["rodzaj_przeceny"], f["spadek"], f["spadek_ponad_rynek"] = rodzaj, spadek, round(wzgl, 4)
+
+
+def _w_oknie(data: str, notowanie: str, dni: int) -> bool:
+    try:
+        d, n = date.fromisoformat(str(data)[:10]), date.fromisoformat(str(notowanie)[:10])
+    except ValueError:
+        return False
+    return n - timedelta(days=dni) <= d <= n
+
+
+def bramka_wiadomosci(k: Kandydat, daty_wynikow: list[str], wiadomosci_8k: list[dict]) -> str:
+    """Zdejmuje typ C, gdy spadek zbiegł się z wiadomością firmową. Zwraca powód albo "".
+
+    Okno: przy spadku w 1 sesji dzień notowania i 3 dni kalendarzowe wstecz (dzień przed,
+    także przez weekend), przy spadku w 20 sesjach 30 dni wstecz.
+    """
+    if "C" not in k.sygnaly:
+        return ""
+    notowanie = k.fakty.get("data_notowania", "")
+    dni = 3 if k.fakty.get("rodzaj_przeceny") == "1s" else 30
+    powod = ""
+    for d in daty_wynikow:
+        if _w_oknie(d, notowanie, dni):
+            powod = f"wyniki kwartalne {str(d)[:10]}"
+            break
+    if not powod:
+        for w in wiadomosci_8k:
+            punkty = {p.strip() for p in str(w.get("items", "")).split(",")}
+            if punkty & PUNKTY_8K_WIADOMOSC and _w_oknie(w["data"], notowanie, dni):
+                powod = f"raport 8-K {w['data']} (pkt {', '.join(sorted(punkty & PUNKTY_8K_WIADOMOSC))})"
+                break
+    if powod:
+        _zdejmij_c(k)
+    return powod
+
+
+def _zdejmij_c(k: Kandydat) -> None:
+    i = k.sygnaly.index("C")
+    k.sygnaly.pop(i)
+    k.powody = [p for p in k.powody if not p.startswith("spadek ")]
+
+
+def flagi_nozy(k: Kandydat, finanse: dict, progi: dict) -> str:
+    """Czerwone flagi kondycji („spadający nóż”). Zwraca powód odrzucenia C albo "".
+
+    - kurs poniżej cena_min_usd (USA): C odpada,
+    - ujemny zysk netto (12 mies.) i do tego ujemna EBITDA albo dług netto / EBITDA > 4: flaga.
+    """
+    if "C" not in k.sygnaly:
+        return ""
+    if k.rynek == "USA" and k.fakty.get("kurs", 0) < progi.get("cena_min_usd", 5):
+        _zdejmij_c(k)
+        return f"kurs poniżej {progi.get('cena_min_usd', 5)} USD"
+    zysk, ebitda = finanse.get("zysk_netto"), finanse.get("ebitda")
+    dlug_netto = (finanse.get("dlug") or 0) - (finanse.get("gotowka") or 0)
+    if zysk is not None and zysk < 0 and ebitda is not None:
+        if ebitda <= 0:
+            k.flagi.append("strata netto i ujemna EBITDA")
+        elif dlug_netto / ebitda > progi.get("dlug_netto_ebitda_max", 4):
+            k.flagi.append(f"strata netto i dług netto {dlug_netto / ebitda:.1f}× EBITDA")
+    return ""
 
 
 def sygnal_insiderzy(k: Kandydat, zakupy: list[dict], progi: dict) -> None:
@@ -61,6 +155,11 @@ def sygnal_insiderzy(k: Kandydat, zakupy: list[dict], progi: dict) -> None:
         kto = "prezes/CFO" if ceo_cfo else f"{len(osoby)} insiderów"
         k.powody.append(f"{kto} kupił(o) akcje za {wartosc:,.0f} USD w {progi['insider_okno_dni']} dni".replace(",", " "))
         k.zrodla += sorted({z["link"] for z in zakupy})
+        ceny = [(z["cena"], z["wartosc_usd"]) for z in zakupy if z.get("cena", 0) > 0]
+        if ceny:
+            srednia = sum(c * w for c, w in ceny) / sum(w for _, w in ceny)
+            k.insider = {"srednia_cena": round(srednia, 2),
+                         "kurs_vs_insider": round(k.fakty["kurs"] / srednia - 1, 4)}
 
 
 def sygnal_lista(k: Kandydat, pozycja_listy: dict) -> None:
@@ -71,12 +170,10 @@ def sygnal_lista(k: Kandydat, pozycja_listy: dict) -> None:
 
 
 def ustal_poziom(k: Kandydat, progi: dict) -> None:
+    """C (po bramkach) = kup; B bez C = obserwuj (tylko informacja); sam D = budzik."""
     s = set(k.sygnaly)
-    f = k.fakty
-    if "B" in s and f["od_szczytu_52t"] <= progi["insider_spadek_od_szczytu"]:
+    if "C" in s:
         k.poziom = "kup"
-    elif "B" in s and "C" in s:
-        k.poziom = "kup"  # zbieżność dwóch niezależnych typów
     elif s == {"D"}:
         k.poziom = "budzik"
     else:
@@ -86,35 +183,39 @@ def ustal_poziom(k: Kandydat, progi: dict) -> None:
 
 
 def policz_widelki(k: Kandydat) -> None:
-    f, atr, kurs = k.fakty, k.fakty["atr14"], k.fakty["kurs"]
-    if math.isnan(atr) or atr <= 0:
+    """Widełki tylko dla C. Wejście = środek strefy (kurs − 0,5 ATR14 do kursu)."""
+    f, kurs = k.fakty, k.fakty["kurs"]
+    atr14 = f.get("atr14", float("nan"))
+    atr20 = f.get("atr20", atr14)
+    if "C" not in k.sygnaly or math.isnan(atr14) or atr14 <= 0 or math.isnan(atr20) or atr20 <= 0:
         return
-    if "B" in k.sygnaly:
-        ceny = [z["cena"] for z in k.insiderzy if z["cena"] > 0]
-        cena_ins = sum(ceny) / len(ceny) if ceny else kurs
-        od, do = kurs - 0.5 * atr, kurs + 0.5 * atr
-        stop = min(cena_ins - atr, f["dolek_20s"], kurs - 1.5 * atr)
-        typ = "B"
-    elif "C" in k.sygnaly:
-        od, do = kurs - 0.5 * atr, kurs
-        # przy kupowaniu przecen ciasny stop szkodzi (Kaminski-Lo): min. 1,5 ATR od kursu
-        stop = min(f["dolek_20s"] - 0.5 * atr, kurs - 1.5 * atr)
-        typ = "C"
-    elif "D" in k.sygnaly:
-        return
-    else:
-        return
-    srodek = (od + do) / 2
-    if typ == "C":
-        spadek = min(f["zmiana_1s"], f["zmiana_20s"])
-        przed = kurs / (1 + spadek)
-        cel = kurs + 0.5 * (przed - kurs)
-    else:
-        cel = srodek + 2 * (srodek - stop)
+    od, do = kurs - 0.5 * atr14, kurs
+    wejscie = (od + do) / 2
+    spadek = f.get("spadek", min(f["zmiana_1s"], f["zmiana_20s"]))
+    przed = kurs / (1 + spadek)
+    tretina = kurs + (przed - kurs) / 3
+    cel = min(tretina, wejscie + 1.5 * atr20) if tretina > wejscie else wejscie + 1.5 * atr20
+    # stop awaryjny: przy kupowaniu przecen ciasny stop szkodzi (Kaminski-Lo, Connors, próba 12.2026)
+    stop = max(wejscie * 0.75, min(wejscie * 0.85, wejscie - 3 * atr20))
     k.widelki = {k_: round(v, 2) for k_, v in
                  {"strefa_od": od, "strefa_do": do, "wyjscie_ze_strata": stop, "cel": cel}.items()}
     k.widelki["waznosc_sesji"] = 5
-    k.widelki["horyzont_dni"] = 90 if typ == "B" else 60
+    k.widelki["wyjscie_czasowe_sesji"] = WYJSCIE_CZASOWE_SESJI
+    k.widelki["horyzont_dni"] = 28  # 20 sesji w dniach kalendarzowych
+
+
+def tapniecie_rynku(spy: dict, vix: dict, progi: dict) -> dict:
+    """Notka „tąpnięcie rynku”: S&P 500 (SPY) ≥10% pod szczytem 52 tyg. albo VIX > 25."""
+    od_szczytu = (spy or {}).get("od_szczytu_52t")
+    poziom_vix = (vix or {}).get("kurs")
+    prog_szczyt = progi.get("tapniecie_od_szczytu", -0.10)
+    prog_vix = progi.get("tapniecie_vix", 25)
+    powody = []
+    if od_szczytu is not None and od_szczytu <= prog_szczyt:
+        powody.append(f"S&P 500 {od_szczytu * 100:.1f}% pod szczytem z 52 tygodni")
+    if poziom_vix is not None and poziom_vix > prog_vix:
+        powody.append(f"VIX {poziom_vix:.1f} (powyżej {prog_vix})")
+    return {"aktywne": bool(powody), "powody": powody, "spy_od_szczytu_52t": od_szczytu, "vix": poziom_vix}
 
 
 def szacowany_spread(obrot: float, rynek: str) -> float:

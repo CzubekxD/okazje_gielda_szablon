@@ -48,5 +48,6 @@ def podsumuj(df: pd.DataFrame) -> dict:
         "minimum_sesji": round(float(df["Low"].iloc[-1]), 4),
         "maksimum_sesji": round(float(df["High"].iloc[-1]), 4),
         "atr14": round(atr(df), 4),
+        "atr20": round(atr(df, 20), 4),
         "obrot_20s": round(sredni_obrot(df), 0),
     }

@@ -10,11 +10,15 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import ceny, konfig, kontekst, rotacja, sesje
-from .sygnaly import (POZIOMY, Kandydat, plynny, policz_widelki, sygnal_insiderzy, sygnal_lista,
-                      sygnal_przecena, ustal_poziom, wielkosc_pozycji)
+from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki,
+                      sygnal_insiderzy, sygnal_lista, sygnal_przecena, tapniecie_rynku, ustal_poziom,
+                      wielkosc_pozycji)
 
 log = logging.getLogger("okazje")
 KATALOG = Path(__file__).resolve().parent.parent
+# Indeks rynku do „spadku ponad rynek” (typ C): klucz w data/latest.json -> rynek.
+# GPW: ETF Beta WIG20TR (Yahoo nie podaje samego WIG20), Europa: Euro Stoxx 50.
+INDEKS_RYNKU = {"USA": ("SPY", "USA"), "GPW": ("ETFBW20TR", "GPW"), "EU": ("^STOXX50E", "EU")}
 
 
 def zbuduj_uniwersum(cfg: dict, bledy: list[str]) -> list[tuple[str, str]]:
@@ -60,7 +64,7 @@ def main(dzis: date | None = None) -> dict:
             kursy[waluta] = zapas
             bledy.append(f"{waluta}PLN: {e} (przyjęto {zapas})")
     usdpln = kursy["USD"]
-    rynek, b = ceny.pobierz([("SPY", "USA"), ("^VIX", "USA")], okres="3mo")
+    rynek, b = ceny.pobierz([("^VIX", "USA")] + list(INDEKS_RYNKU.values()), okres="13mo")
     bledy += b
     aktualnosc = sesje.ocen_aktualnosc({**podsum, **rynek})
     if not aktualnosc["dane_aktualne"]:
@@ -71,6 +75,9 @@ def main(dzis: date | None = None) -> dict:
     kandydaci: dict[tuple, Kandydat] = {}
     for (t, r), f in podsum.items():
         waluta = ceny.WALUTA_RYNKU[r]
+        indeks = rynek.get(INDEKS_RYNKU[r])
+        if indeks:
+            f["rynek_1s"], f["rynek_20s"] = indeks["zmiana_1s"], indeks["zmiana_20s"]
         k = Kandydat(ticker=t, rynek=r, waluta=waluta, fakty=f)
         if plynny(f, waluta, progi):
             sygnal_przecena(k, progi)
@@ -83,7 +90,8 @@ def main(dzis: date | None = None) -> dict:
         if klucz in kandydaci:
             sygnal_lista(kandydaci[klucz], p)
 
-    # Typ B i flagi: SEC EDGAR (tylko USA)
+    # Typ B, flagi i raporty 8-K: SEC EDGAR (tylko USA)
+    wiadomosci_8k: dict[tuple, list] = {}
     if os.environ.get("SEC_USER_AGENT"):
         from .edgar import Edgar
         try:
@@ -100,6 +108,7 @@ def main(dzis: date | None = None) -> dict:
                 if plynny(k.fakty, k.waluta, progi):
                     sygnal_insiderzy(k, a["zakupy"], progi)
                 k.flagi += [f"{x['flaga']}, {x['data']}" for x in a["flagi"]]
+                wiadomosci_8k[(t, r)] = a.get("wiadomosci_8k", [])
             ed.zapisz_cache()
         except Exception as e:  # noqa: BLE001
             bledy.append(f"EDGAR: {e}")
@@ -107,6 +116,24 @@ def main(dzis: date | None = None) -> dict:
         komunikat = "SEC_USER_AGENT nie ustawiony: pominięto insiderów i flagi z EDGAR"
         log.warning(komunikat)
         bledy.append(komunikat)
+
+    # Bramki dla przecen (C): wiadomość firmowa (wyniki, 8-K) i kondycja spółki („spadający nóż”)
+    odrzucone = []
+    dane_kontekstu: dict[tuple, dict] = {}
+    for klucz, k in kandydaci.items():
+        if "C" not in k.sygnaly or not plynny(k.fakty, k.waluta, progi):
+            continue
+        try:
+            d = kontekst.dane_spolki(ceny.symbol_yahoo(k.ticker, k.rynek), z_historia=True)
+        except Exception as e:  # noqa: BLE001
+            bledy.append(f"kontekst {k.ticker}: {e}")
+            d = {"sektor": "", "branza": "", "data_wynikow": "", "finanse": {}, "wyniki_przeszle": []}
+        dane_kontekstu[klucz] = d
+        powod = bramka_wiadomosci(k, d["wyniki_przeszle"], wiadomosci_8k.get(klucz, []))
+        powod = powod or flagi_nozy(k, d["finanse"], progi)
+        if powod:
+            odrzucone.append({"ticker": k.ticker, "rynek": k.rynek, "powod": powod,
+                              "zmiana_1s": k.fakty["zmiana_1s"], "zmiana_20s": k.fakty["zmiana_20s"]})
 
     wybrani = []
     for k in kandydaci.values():
@@ -132,7 +159,7 @@ def main(dzis: date | None = None) -> dict:
             bledy.append(f"kontekst pozycji {t}: {e}")
     for k in wybrani:
         try:
-            d = kontekst.dane_spolki(ceny.symbol_yahoo(k.ticker, k.rynek))
+            d = dane_kontekstu.get((k.ticker, k.rynek)) or kontekst.dane_spolki(ceny.symbol_yahoo(k.ticker, k.rynek))
             k.sektor, k.branza, k.data_wynikow = d["sektor"], d["branza"], d["data_wynikow"]
         except Exception as e:  # noqa: BLE001
             bledy.append(f"kontekst {k.ticker}: {e}")
@@ -147,11 +174,14 @@ def main(dzis: date | None = None) -> dict:
 
     wynik = {
         "data": dzis.isoformat(),
+        "wersja_regul": WERSJA_REGUL,
         "wygenerowano": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "rynek": {f"{t}": f for (t, _), f in rynek.items()},
         "usdpln": round(usdpln, 4),
         "kursy_walut": {f"{w}PLN": round(v, 4) for w, v in kursy.items() if w != "PLN"},
         "aktualnosc": aktualnosc,
+        "tapniecie_rynku": tapniecie_rynku(rynek.get(("SPY", "USA")), rynek.get(("^VIX", "USA")), progi),
+        "odrzucone_przeceny": odrzucone,
         "statystyki": {"uniwersum": len(uniwersum), "z_notowaniami": len(podsum),
                         "wg_rynku": {r: {"uniwersum": sum(x == r for _, x in uniwersum),
                                          "z_notowaniami": sum(x == r for _, x in podsum),

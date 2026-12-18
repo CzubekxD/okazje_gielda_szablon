@@ -1,4 +1,5 @@
-"""SEC EDGAR: zakupy insiderów (Form 4) i czerwone flagi (NT 10-Q/10-K, 8-K pkt 4.02).
+"""SEC EDGAR: zakupy insiderów (Form 4), czerwone flagi (NT 10-Q/10-K, 8-K pkt 4.02) i raporty 8-K
+dla bramki wiadomości.
 
 SEC wymaga nagłówka User-Agent z nazwą i kontaktem: ustaw zmienną SEC_USER_AGENT,
 np. "okazje-gieldowe twoj@email.pl" (w swojej kopii zawsze własny e-mail). Limit: 10 zapytań/s, tu celowo wolniej.
@@ -84,16 +85,18 @@ class Edgar:
         zgl = self.zgloszenia(cik)
         od_ins = (dzis - timedelta(days=okno_insider)).isoformat()
         od_flag = (dzis - timedelta(days=okno_flag)).isoformat()
-        zakupy, flagi = [], []
+        zakupy, flagi, wiadomosci = [], [], []
         for z in zgl:
             if z["form"] == "4" and z["data"] >= od_ins:
                 zakupy += [t for t in self.form4(cik, z) if t["kod"] == "P" and not t["plan_10b5_1"]]
             if z["data"] >= od_flag:
                 if z["form"] in ("NT 10-Q", "NT 10-K"):
                     flagi.append({"flaga": f"opóźniony raport ({z['form']})", "data": z["data"]})
+                if z["form"] == "8-K":
+                    wiadomosci.append({"data": z["data"], "items": z["items"] or ""})
                 if z["form"] == "8-K" and "4.02" in (z["items"] or ""):
                     flagi.append({"flaga": "8-K pkt 4.02: wcześniejsze sprawozdania nie są wiarygodne", "data": z["data"]})
-        return {"zakupy": zakupy, "flagi": flagi}
+        return {"zakupy": zakupy, "flagi": flagi, "wiadomosci_8k": wiadomosci}
 
 
 def _txt(el, sciezka: str) -> str:

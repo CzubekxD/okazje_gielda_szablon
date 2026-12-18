@@ -9,8 +9,9 @@ from okazje.sygnaly import (Kandydat, policz_widelki, sygnal_insiderzy, sygnal_p
                             ustal_poziom, wielkosc_pozycji)
 from okazje.wskazniki import atr, podsumuj, stopa_zwrotu
 
-PROGI = {"przecena_1_sesja": -0.12, "przecena_20_sesji": -0.25, "insider_spadek_od_szczytu": -0.20,
-         "insider_okno_dni": 30, "plynnosc_min_usd": 1e6, "plynnosc_min_pln": 1e5, "insider_min_usd": 100000}
+PROGI = {"przecena_1_sesja": -0.10, "przecena_20_sesji": -0.20, "insider_spadek_od_szczytu": -0.20,
+         "insider_okno_dni": 30, "plynnosc_min_usd": 1e6, "plynnosc_min_pln": 1e6, "insider_min_usd": 100000,
+         "cena_min_usd": 5, "dlug_netto_ebitda_max": 4}
 KAPITAL = {"waluta": "PLN", "kwota": 100, "kwota_na_pomysl": 50, "ulamkowe_poza_gpw": True,
            "koszt_przewalutowania": 0.005, "podatek_belki": 0.19, "min_zysk_netto": 0.05}
 
@@ -50,8 +51,8 @@ def _kandydat(**fakty):
     return Kandydat(ticker="INTC", rynek="USA", waluta="USD", fakty=f)
 
 
-def test_insider_po_spadku_daje_kup_z_widelkami_i_pozycja():
-    k = _kandydat()
+def test_insider_z_przecena_kup_z_widelkami_c_i_cena_insidera():
+    k = _kandydat(atr20=4.0)
     sygnal_przecena(k, PROGI)
     zakup = {"osoba": "Doe", "ceo_cfo": True, "wartosc_usd": 9.7e6, "cena": 64.5, "link": "x"}
     sygnal_insiderzy(k, [zakup], PROGI)
@@ -59,13 +60,14 @@ def test_insider_po_spadku_daje_kup_z_widelkami_i_pozycja():
     policz_widelki(k)
     wielkosc_pozycji(k, KAPITAL, 4.0)
     assert set(k.sygnaly) == {"B", "C"} and k.poziom == "kup"
+    assert k.insider == {"srednia_cena": 64.5, "kurs_vs_insider": round(64 / 64.5 - 1, 4)}
     w = k.widelki
-    assert w["strefa_od"] == 62.0 and w["strefa_do"] == 66.0
-    assert w["wyjscie_ze_strata"] == 58.0  # min(64.5 - 4, 62, 64 - 1.5 * 4)
-    assert w["cel"] == 64.0 + 2 * (64.0 - 58.0)
-    # 50 zł / (64 * 4 * 1.005) = 0.1943 akcji (ułamkowe poza GPW)
-    assert k.pozycja["sztuk"] == 0.1943
-    assert k.pozycja["strata_przy_wyjsciu_pln"] == round(0.1943 * (6.0 + 2.0 + 64 * 0.01) * 4, 2)
+    assert w["strefa_od"] == 62.0 and w["strefa_do"] == 64.0
+    # wejście 63; stop: dalsze z −15% (53,55) i −3×ATR20 (51) -> 51; cel: niższe z 1/3 spadku i 63 + 6 = 69
+    assert w["wyjscie_ze_strata"] == 51.0
+    assert w["cel"] == 69.0
+    assert w["wyjscie_czasowe_sesji"] == 20
+    assert k.pozycja["sztuk"] == round(int(50 / (63 * 4 * 1.005) * 10000) / 10000, 4)
 
 
 def test_gpw_tylko_cale_akcje():
@@ -89,12 +91,14 @@ def test_maly_zakup_insidera_ignorowany():
     assert k.sygnaly == []
 
 
-def test_sama_przecena_to_obserwacja():
-    k = _kandydat(zmiana_1s=-0.01)
+def test_sam_insider_to_obserwacja_bez_widelek():
+    k = _kandydat(zmiana_1s=-0.01, zmiana_20s=-0.01)
     sygnal_przecena(k, PROGI)
+    sygnal_insiderzy(k, [{"osoba": "Doe", "ceo_cfo": True, "wartosc_usd": 1e6, "cena": 70, "link": "x"}], PROGI)
     ustal_poziom(k, PROGI)
     policz_widelki(k)
-    assert k.poziom == "obserwuj" and k.widelki["strefa_do"] == 64.0
+    assert k.sygnaly == ["B"] and k.poziom == "obserwuj" and k.widelki == {}
+    assert k.insider["kurs_vs_insider"] == round(64 / 70 - 1, 4)
 
 
 def test_subkonto_usd_bez_kosztu_przewalutowania():
@@ -103,13 +107,6 @@ def test_subkonto_usd_bez_kosztu_przewalutowania():
     wielkosc_pozycji(k, {**KAPITAL, "subkonta_walutowe": ["USD"]}, 4.0)
     assert k.pozycja["sztuk"] == 0.1953  # 50 / (64 * 4)
     assert k.pozycja["strata_przy_wyjsciu_pln"] == round(0.1953 * (4 + 2) * 4, 2)
-
-
-def test_stop_przy_przecenie_co_najmniej_1_5_atr():
-    k = _kandydat(zmiana_1s=-0.01, dolek_20s=63.5)
-    sygnal_przecena(k, PROGI)
-    policz_widelki(k)
-    assert k.widelki["wyjscie_ze_strata"] == 58.0
 
 
 def test_maly_zysk_po_kosztach_nieoplacalny():
