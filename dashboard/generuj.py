@@ -206,7 +206,9 @@ def c(x, d=2):
 
 
 e = html.escape
-stan = "plus" if wynik_usd > 0.005 else "minus" if wynik_usd < -0.005 else "zero"
+# nagłówek: wynik całego portfela systemu (otwarte + zamknięte + gotówka) względem wpłaconego kapitału
+wynik_calosc_usd = system_usd - kapital_usd
+stan = "plus" if wynik_calosc_usd > 0.005 else "minus" if wynik_calosc_usd < -0.005 else "zero"
 tytul = {"plus": "Portfel na plusie", "minus": "Portfel na minusie", "zero": "Portfel na zero"}[stan]
 
 
@@ -310,8 +312,8 @@ table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:8px 6
 {ew_css}</style><script>new MutationObserver(()=>{{for(const c of document.querySelectorAll('.stack td:not([data-l])')){{let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}}}).observe(document,{{childList:true,subtree:true}})</script></head><body>
 <div class="hero {stan}"><div class="wrap">
 <h1>{tytul}</h1>
-<div class="big"><span>{usd(wynik_usd, True)}</span><span>{pr(proc_usd)}</span></div>
-<p class="etf">Cały kapitał systemu ({usd(kapital_usd)} razem z gotówką): system {usd(system_usd - kapital_usd, True)} ({pr(system_proc)}), ETF S&amp;P 500 (SPY) kupiony od razu {usd(etf_usd, True)} ({pr(etf_proc)}). System {'wygrywa z ETF' if roznica > 0.0005 else 'przegrywa z ETF' if roznica < -0.0005 else 'remisuje z ETF'}{'.' if abs(roznica) <= 0.0005 else ' o ' + pkt(roznica)}</p>
+<div class="big"><span>{usd(wynik_calosc_usd, True)}</span><span>{pr(system_proc)}</span></div>
+<p class="etf">Cały kapitał systemu ({usd(kapital_usd)} razem z gotówką): system {usd(wynik_calosc_usd, True)} ({pr(system_proc)}), ETF S&amp;P 500 (SPY) kupiony od razu {usd(etf_usd, True)} ({pr(etf_proc)}). System {'wygrywa z ETF' if roznica > 0.0005 else 'przegrywa z ETF' if roznica < -0.0005 else 'remisuje z ETF'}{'.' if abs(roznica) <= 0.0005 else ' o ' + pkt(roznica)}</p>
 {'' if not nieaktualne else '<p class="stale">Uwaga: kursy nieaktualne (' + ', '.join(e(p['ticker']) + ' z ' + e(p['data_kursu'] or 'brak') for p in nieaktualne) + ', oczekiwana sesja ' + oczek + '). Wynik i porównanie z ETF są dziś niewiarygodne. Sprawdź w XTB.</p>'}
 <p>Wynik na akcjach: {zl(total, True)} (otwarte {zl(niezreal, True)}, zamknięte {zl(zreal, True)}). Kursy z sesji {e(latest['data'])}.</p>
 </div></div>
