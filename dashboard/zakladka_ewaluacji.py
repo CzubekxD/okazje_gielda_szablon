@@ -214,7 +214,40 @@ def zakladka(ew: dict | None) -> str:
               f'<th>Widełki</th><th>Strefa zakupu</th></tr></thead><tbody>{wiersze}</tbody></table>'
               if wiersze else '<p class="empty">Jeszcze nie ma sygnałów od 15.12.</p>')
 
+    # Test A/B: trzy warianty reguł na wirtualnych pieniądzach
+    war = p.get("warianty") or {}
+    wiersze_ab = ""
+    for klucz in ("nowa", "stara", "potwierdzenie"):
+        x = war.get(klucz)
+        if not x:
+            continue
+        wy = x.get("wyjscia") or {}
+        lepszych = (f"{x['lepszych_od_spy']} z {x['zamknietych']}" if x.get("zamknietych") else "—")
+        wiersze_ab += (f"<tr><td>{e(x.get('opis', klucz))}</td><td class=\"num\">{x.get('zamknietych', 0)}</td>"
+                       f"<td class=\"num\">{x.get('w_toku', 0)}</td><td class=\"num\">{x.get('bez_wejscia', 0)}</td>"
+                       f"<td class=\"num\">{_pkt(x.get('srednia_przewaga'))}</td><td class=\"num\">{_pkt(x.get('mediana_przewagi'))}</td>"
+                       f"<td class=\"num\">{e(lepszych)}</td>"
+                       f"<td>{wy.get('cel', 0)} / {wy.get('stop', 0)} / {wy.get('czas', 0)} / {wy.get('wiadomosc', 0)}</td></tr>")
+    ab = (f'<table class="stack"><thead><tr><th>Wariant</th><th class="num">Zamknięte</th><th class="num">W toku</th>'
+          f'<th class="num">Bez zakupu</th><th class="num">Średnia przewaga</th><th class="num">Mediana</th>'
+          f'<th class="num">Lepsze od SPY</th><th>Cel / stop / czas / wiadomość</th></tr></thead><tbody>{wiersze_ab}</tbody></table>'
+          if wiersze_ab else '<p class="empty">Jeszcze nie ma przecen do porównania.</p>')
+    wersje = " · ".join(f"{v}: {x.get('sygnalow', 0)} sygnałów, po {okno} sesjach {_pkt(x.get('srednia_przewaga'))}"
+                        for v, x in (p.get("wg_wersji") or {}).items())
+
+    # Tąpnięcia rynku: SPY kupiony po notce kontra w najbliższym dniu wpłaty
+    wiersze_t = ""
+    for t in ew.get("tapniecia") or []:
+        stan = {"ocena": "", "w_toku": " (czeka na wpłatę)", "czeka": " (czeka na sesję)"}.get(t.get("status"), "")
+        wiersze_t += (f"<tr><td>{e(t['data'])}</td><td>{e('; '.join(t.get('powody') or []))}</td>"
+                      f"<td>{e(t.get('data_wplaty') or '—')}</td><td class=\"num\">{_pkt(t.get('przewaga'))}{e(stan)}</td></tr>")
+    tap = (f'<table class="stack"><thead><tr><th>Notka</th><th>Powód</th><th>Wpłata</th>'
+           f'<th class="num">Zysk z wcześniejszego zakupu</th></tr></thead><tbody>{wiersze_t}</tbody></table>'
+           if wiersze_t else '<p class="empty">Od startu nie było tąpnięcia rynku (S&amp;P 500 ≥10% pod szczytem albo VIX &gt; 25).</p>')
+
     return f"""<p class="banner">{e(baner)}</p>
+<section><h2>Test A/B: trzy warianty reguł</h2><p class="note">Te same przeceny, wirtualne 50 zł, trzy sposoby kupna i sprzedaży. Przewaga nad SPY w punktach procentowych, liczona dla zamkniętych transakcji. Wersje reguł: {e(wersje) or "—"}.</p>{ab}</section>
+<section><h2>Tąpnięcia rynku</h2><p class="note">Czy opłaca się dokupić ETF po tąpnięciu, zamiast czekać na najbliższą wpłatę: SPY kupiony po notce kontra SPY kupiony w dniu wpłaty.</p>{tap}</section>
 <section><h2>System kontra ETF</h2><p class="note">Każdy sygnał od {e(ew.get('od', ''))} dostaje {_l(ew.get('kwota_na_sygnal_pln', 50), 0)} zł, także te, których nie kupiłeś. Sprzedaż według widełek albo po 60 sesjach. Wykres pokazuje zysk lub stratę w złotych, obok to samo dla tych samych pieniędzy w SPY.</p>{portfel}</section>
 <section><h2>Twoje zakupy kontra ETF</h2><p class="note">Tylko potwierdzone zakupy z dziennika. Zysk lub strata w dolarach, obok te same dolary wrzucone tego samego dnia w SPY.</p>{twoje}</section>
 <section><h2>Przewaga nad SPY według poziomu</h2><p class="note">Średnio, po {okno} sesjach, w punktach procentowych. Plus znaczy lepiej niż ETF.</p>{poziomy}</section>

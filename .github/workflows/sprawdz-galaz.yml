@@ -4,7 +4,7 @@ name: Sprawdzenie gałęzi roboczej
 on:
   push:
     branches: ["claude/**"]
-    paths-ignore: ["data/**", "**.md"]
+    paths-ignore: ["data/**"]
 
 jobs:
   sprawdz:
@@ -34,3 +34,8 @@ jobs:
               print(k["poziom"], k["ticker"], k["rynek"], k["sygnaly"], k["powody"], k["widelki"], k.get("insider"), k["flagi"])
           print("bledy", d["liczba_bledow"], d["bledy"][:10])
           PY
+      - name: Ewaluacja i dashboard (bez zapisu)
+        run: |
+          python -m okazje.ewaluacja
+          mkdir -p /tmp/portfel && python dashboard/generuj.py . /tmp/portfel
+          python -c "import json; p=json.load(open('data/ewaluacja.json'))['podsumowanie']; print(json.dumps({k: p[k] for k in ('sygnalow','wg_wersji','warianty')}, ensure_ascii=False, indent=1)); print('tapniecia', json.load(open('data/ewaluacja.json'))['tapniecia'])"

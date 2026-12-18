@@ -32,6 +32,9 @@ PRZERWA = 20                 # sesje bez wyzwolenia, żeby walor dał nowy sygna
 HORYZONT_V1 = 60
 HORYZONT_V2 = 20
 POTWIERDZENIE_MAX = 10       # najpóźniejsza sesja, w której czekamy na potwierdzenie
+# Reguły v1 sprzed 18.12.2026 na sztywno (config.yaml ma już progi v2).
+PROGI_V1 = {"przecena_1_sesja": -0.12, "przecena_20_sesji": -0.25}
+PLYNNOSC_V1_PLN = 100_000
 INDEKSY = {"USA": ["SPY"], "GPW": ["WIG20.WA", "^WIG20", "WIG.WA", "ETFBW20TR.WA", "ETFW20L.WA", "EPOL"], "EU": ["^STOXX50E", "EXW1.DE"]}
 
 
@@ -97,9 +100,10 @@ def symuluj(przyszle: pd.DataFrame, wejscie: float, cel: float, stop: float, hor
     okno = przyszle.iloc[:horyzont]
     for n, (_, s) in enumerate(okno.iterrows(), start=1):
         if s["Low"] <= stop:
-            return {"wyjscie": "stop", "sesji": n, "cena": min(stop, s["Open"]) if n > 1 else stop}
+            return {"wyjscie": "stop", "sesji": n, "cena": min(stop, s["Open"])}
         if s["High"] >= cel:
-            return {"wyjscie": "cel", "sesji": n, "cena": max(cel, s["Open"]) if n > 1 else cel}
+            # także w 1. sesji: gdy otwarcie (= wejście) jest już nad celem, sprzedaż po otwarciu, nie po celu
+            return {"wyjscie": "cel", "sesji": n, "cena": max(cel, s["Open"])}
     if len(okno) < horyzont:
         return {"wyjscie": "brak_danych", "sesji": len(okno), "cena": None}
     return {"wyjscie": "czas", "sesji": horyzont, "cena": float(okno["Close"].iloc[-1])}
@@ -354,7 +358,8 @@ def main() -> dict:
     ramki = {sym[s]: df for s, df in hist.items() if s in sym}
     do = spy.index[-61]          # potrzebujemy 60 sesji po sygnale
     od = spy.index[260]          # rok rozgrzewki na szczyt 52 tyg.
-    plyn = {"v1": {"USA": progi["plynnosc_min_usd"], "GPW": progi["plynnosc_min_pln"], "EU": progi["plynnosc_min_eur"]},
+    progi = {**progi, **PROGI_V1}  # wyzwalacz v1; v2 ma progi w wyzwalacz_v2
+    plyn = {"v1": {"USA": progi["plynnosc_min_usd"], "GPW": PLYNNOSC_V1_PLN, "EU": progi["plynnosc_min_eur"]},
             "v2": {"USA": progi["plynnosc_min_usd"], "GPW": 1_000_000, "EU": progi["plynnosc_min_eur"]}}
 
     # Bramka wiadomości: daty wyników tylko dla walorów, które v2 w ogóle wyzwoliły (oszczędza zapytania)

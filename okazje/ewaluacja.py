@@ -26,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 
 from .sygnaly import POZIOMY
+from .warianty import daty_wynikow, ocen_tapniecia, ocen_warianty, podsumuj_warianty, sciezka, tapniecia_z_raportow
 
 log = logging.getLogger("okazje.ewaluacja")
 KATALOG = Path(__file__).resolve().parent.parent
@@ -56,6 +57,7 @@ def sygnaly_z_raportow(raporty: list[dict], od: str = OD, przerwa: int = PRZERWA
                     "data_notowania": (k.get("fakty") or {}).get("data_notowania") or r["data"],
                     "widelki": k.get("widelki") or {},
                     "wersja_regul": k.get("wersja_regul") or r.get("wersja_regul") or "v1",
+                    "fakty": k.get("fakty") or {},
                 })
             ostatnio[klucz] = i
     return wynik
@@ -123,6 +125,7 @@ def _przewaga(a, b) -> float | None:
 def oce_sygnal(s: dict, cena: pd.DataFrame | None, bench: pd.DataFrame) -> dict:
     """Wynik sygnału: okna 5/20/60 vs benchmark (już w walucie sygnału), widełki, strefa zakupu."""
     w = {k: s[k] for k in ("ticker", "rynek", "waluta", "data", "poziom", "typy")}
+    w["wersja_regul"] = s.get("wersja_regul", "v1")
     w.update(status="czeka", data_wejscia=None, cena_wejscia=None,
              okna={str(n): None for n in OKNA}, widelki={"wynik": "w_toku"}, strefa_trafiona=None)
     if cena is None or cena.empty:
@@ -195,9 +198,18 @@ def podsumuj(wyniki: list[dict], min_sygnalow: int = MIN_SYGNALOW) -> dict:
     for w in wyniki:
         if w["widelki"]["wynik"] in widelki:
             widelki[w["widelki"]["wynik"]] += 1
+    wg_wersji = {}
+    for v in sorted({w.get("wersja_regul", "v1") for w in wyniki}):
+        przewagi = [(w["okna"].get(str(OKNO_GLOWNE)) or {}).get("przewaga") for w in wyniki
+                    if w.get("wersja_regul", "v1") == v]
+        przewagi = [x for x in przewagi if x is not None]
+        wg_wersji[v] = {"sygnalow": sum(w.get("wersja_regul", "v1") == v for w in wyniki),
+                        "ocenionych": len(przewagi),
+                        "srednia_przewaga": sum(przewagi) / len(przewagi) if przewagi else None}
     return {"sygnalow": len(wyniki), f"ocenionych_{OKNO_GLOWNE}": ocenione,
             "wystarczajaco": ocenione >= min_sygnalow, "min_sygnalow": min_sygnalow,
-            "wg_poziomu": wg_poziomu, "widelki": widelki}
+            "wg_poziomu": wg_poziomu, "widelki": widelki, "wg_wersji": wg_wersji,
+            "warianty": podsumuj_warianty(wyniki)}
 
 
 # --- portfel systemu: KWOTA_PLN na każdy sygnał ------------------------------------------------------
@@ -344,6 +356,8 @@ def decyzje(wiersze: list[dict], ceny: dict, spy: pd.DataFrame, kursy: dict) -> 
 # --- uruchomienie ----------------------------------------------------------------------------------
 
 def _zaokraglij(x):
+    if hasattr(x, "item") and not isinstance(x, (list, dict, str)):  # liczby numpy/pandas -> Python
+        x = x.item()
     if isinstance(x, float):
         return None if math.isnan(x) else round(x, 6)
     if isinstance(x, dict):
@@ -370,7 +384,8 @@ def main(teraz: datetime | None = None) -> dict:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     teraz = teraz or datetime.now(timezone.utc)
     bledy: list[str] = []
-    sygnaly = sygnaly_z_raportow(wczytaj_raporty(KATALOG))
+    raporty = wczytaj_raporty(KATALOG)
+    sygnaly = sygnaly_z_raportow(raporty)
     plik_dziennika = KATALOG / "data" / "dziennik.csv"
     wiersze = list(csv.DictReader(plik_dziennika.open(encoding="utf-8"))) if plik_dziennika.exists() else []
     transze = _transze(wiersze)
@@ -406,7 +421,20 @@ def main(teraz: datetime | None = None) -> dict:
     for s in sygnaly:
         bench = benchmark_w_walucie(spy, kursy.get(s["waluta"]))
         pary.append((s, oce_sygnal(s, ceny.get((s["ticker"], s["rynek"])), bench)))
+    # Warianty (test A/B) i ścieżka 60 sesji dla przecen; daty wyników do wyjścia na złej wiadomości
+    wyniki_spolek: dict[tuple, list[str]] = {}
+    for s, w in pary:
+        cena = ceny.get((s["ticker"], s["rynek"]))
+        if "C" not in (s.get("typy") or []) or cena is None or cena.empty:
+            continue
+        klucz = (s["ticker"], s["rynek"])
+        if klucz not in wyniki_spolek:
+            wyniki_spolek[klucz] = daty_wynikow(modul_cen.symbol_yahoo(*klucz))
+        w["warianty"] = ocen_warianty(s, cena, benchmark_w_walucie(spy, kursy.get(s["waluta"])),
+                                      wyniki_spolek[klucz])
+        w["sciezka"] = sciezka(cena, s["data_notowania"])
     wyniki = [w for _, w in pary]
+    wplaty = sorted(r.get("data", "") for r in wiersze if (r.get("akcja") or "").strip().lower() in ("wplata", "wpłata"))
     braki = sorted({w["ticker"] for w in wyniki if w["status"] == "brak_notowan"})
     if braki:
         bledy.append(f"brak notowań: {', '.join(braki)}")
@@ -419,6 +447,8 @@ def main(teraz: datetime | None = None) -> dict:
         "sygnaly": wyniki,
         "portfel_systemu": portfel_systemu(pary, ceny, spy, kursy),
         "decyzje": decyzje(wiersze, ceny, spy, kursy),
+        "tapniecia": ocen_tapniecia(tapniecia_z_raportow([r for r in raporty if r.get("data", "") >= OD]),
+                                    spy, wplaty),
         "bledy": bledy,
     })
     (KATALOG / "data" / "ewaluacja.json").write_text(json.dumps(wynik, ensure_ascii=False, indent=1),
