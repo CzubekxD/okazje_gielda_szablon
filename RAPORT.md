@@ -5,13 +5,13 @@
    - kod już odrzucił przeceny w dniu wyników kwartalnych i z raportem 8-K (`odrzucone_przeceny`), więc szukasz tego, czego kod nie widzi: raportu krótkiego sprzedawcy, zastrzeżenia biegłego o kontynuacji działalności, obniżki ratingu, sprawy sądowej, problemu spółki z wiadomości (zwłaszcza dla `GPW` i `EU`, gdzie nie ma 8-K);
    - problem spółki → obniż do `obserwuj_ryzyko` i opisz pułapkę; nigdy nie podnoś poziomu ponad to, co dał kod i nie przywracaj przecen z `odrzucone_przeceny`;
    - sprawdź, czy walor jest w ofercie XTB (akcje/ETF, nie CFD).
-3. Sprawdź nowe wezwania i przymusowe wykupy na GPW z ostatniej doby (np. stockwatch.pl). Wylicz zysk do ceny wezwania z kursu zamknięcia.
+3. **Wezwania na GPW.** Sprawdź nowe wezwania i przymusowe wykupy na GPW z ostatniej doby (np. stockwatch.pl, bankier.pl „Wezwanie do zapisywania się”). Każde nowe dopisz do `data/wezwania.csv` (ticker bez .WA, spółka, rodzaj: `wszystkie` / `czesciowe` / `wykup`, cena wezwania, koniec zapisów RRRR-MM-DD, dzień rozliczenia, jeśli podany, link do ogłoszenia) i wypchnij na `main`; zmianę ceny wezwania nadpisz w tym samym wierszu. Liczby bierz z `wezwania` w `latest.json` (kod liczy je od następnego przebiegu).
 4. Liczby (kurs, widełki, sztuki) bierz wyłącznie z pliku. Nie wymyślaj liczb.
 5. Format: maks. 3 × KUP, 5 × OBSERWUJ, sytuacje specjalne, otwarte pozycje z `data/dziennik.csv`, problemy z danymi jednym zdaniem.
 6. Każda pozycja: strefa zakupu, wyjście ze stratą, cel, sztuki, dlaczego (1–2 zdania), pułapka, jeśli…, źródła.
 7. Brak okazji to też wynik: napisz „dziś nic wyraźnego” zamiast naciągać.
 8. Przy każdej pozycji podaj **zysk netto przy celu** (`pozycja.zysk_netto_proc` i `zysk_netto_pln`: po spreadzie, przewalutowaniu i podatku Belki). Pozycje z `oplacalny: false` oznacz jako „nieopłacalne przy 50 zł” i nie rekomenduj zakupu.
-9. Wezwania: licz zysk netto tak samo (spread szacuj z płynności, min. 1% dla małych spółek GPW, Belka 19%). Poniżej 5% netto – tylko informacja, bez rekomendacji.
+9. **Parking dla gotówki.** Wezwania z `parking: true` pokaż w osobnej sekcji „Parking dla wolnej gotówki” (po KUP i OBSERWUJ): spółka, cena wezwania, kurs, ile akcji za wolne złotówki (`sztuk`), zysk netto w zł i w skali roku, dzień rozliczenia, źródło. To nie okazja, tylko miejsce na złotówki, które leżą bezczynnie. Pozostałe aktywne wezwania jedną linijką z `uwaga` (np. rynek czeka na podwyżkę, ryzyko redukcji, przymusowy wykup).
 10. Strata przy wyjściu zawiera bufor na lukę cenową (0,5 ATR). Podawaj też zysk netto w skali roku (`zysk_netto_roczny_proc`), żeby porównać pomysły o różnym horyzoncie.
 11. Spółki z USA płacące dywidendę: dopisz, że od dywidendy pobierany jest podatek u źródła (15% z formularzem W-8BEN, który XTB obsługuje) i w Polsce dopłaca się do 19%.
 12. Pokaż `ostrzezenia` przy każdej pozycji (wyniki kwartalne w ciągu 7 dni, ta sama branża co inny pomysł lub otwarta pozycja). Przy ostrzeżeniu o wynikach zalecaj poczekać na raport.

@@ -4,7 +4,7 @@ name: Sprawdzenie gałęzi roboczej
 on:
   push:
     branches: ["claude/**"]
-    paths-ignore: ["data/**"]
+    paths-ignore: ["data/daily/**", "data/proba/**"]
 
 jobs:
   sprawdz:
@@ -32,6 +32,7 @@ jobs:
           print("odrzucone", d.get("odrzucone_przeceny"))
           for k in d["kandydaci"]:
               print(k["poziom"], k["ticker"], k["rynek"], k["sygnaly"], k["powody"], k["widelki"], k.get("insider"), k["flagi"])
+          print("wezwania", d.get("wezwania"))
           print("bledy", d["liczba_bledow"], d["bledy"][:10])
           PY
       - name: Ewaluacja i dashboard (bez zapisu)
