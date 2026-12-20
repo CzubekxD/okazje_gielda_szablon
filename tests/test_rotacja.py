@@ -115,3 +115,21 @@ def test_krok_cienia_ponowny_przebieg_tej_samej_sesji(tmp_path):
     assert sorted(p["ticker"] for p in port["pozycje"]) == ["AMD", "BG"]  # wpłata policzona raz
     assert sum(t["ticker"] == "BG" for t in port["transakcje"]) == 1
     json.loads(plik.read_text())
+
+
+def test_wyjscie_czasowe_v2_zamyka_pozycje_i_wyznacza_okno():
+    p = _poz("X", wejscie="2026-12-01", wyjscie_czasowe=20)
+    assert rotacja.status_pozycji(p, "2026-12-17", [], R)["okno_sesji"] == 20
+    port = {"gotowka": {}, "pozycje": [p], "transakcje": []}
+    fakty = {"X": {"kurs": 105.0, "minimum_sesji": 104.0, "maksimum_sesji": 106.0, "obrot_20s": 1e9}}
+    zd = rotacja.krok_portfela(port, True, "2026-12-29", fakty, {}, [], [], KAPITAL, KURSY, R)
+    assert not port["pozycje"] and port["transakcje"][-1]["powod"] == "wyjście czasowe"
+    assert any("wyjście czasowe" in z for z in zd)
+
+
+def test_kupno_zapisuje_wyjscie_czasowe_z_widelek():
+    k = _kup()
+    k["widelki"]["wyjscie_czasowe_sesji"] = 20
+    port = {"gotowka": {"USD": 20.0}, "pozycje": [], "transakcje": []}
+    rotacja.krok_portfela(port, True, "2026-12-17", {}, {}, [k], [], KAPITAL, KURSY, R)
+    assert port["pozycje"][0]["wyjscie_czasowe"] == 20

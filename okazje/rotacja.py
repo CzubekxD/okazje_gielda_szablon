@@ -6,6 +6,10 @@ Pozycja w oknie zostaje, nawet z zyskiem albo blisko SL: tym zajmują się TP/SL
 Przy błądzeniu losowym odległość do TP i SL nie mówi nic o wartości oczekiwanej, przewagę daje
 tylko świeży sygnał. Kolejność pieniędzy: wolna gotówka, potem wpłata, rotacja na końcu.
 
+Reguły v2 (od 18.12): pozycja z wyjściem czasowym (C: `widelki.wyjscie_czasowe_sesji`) jest
+zamykana po tylu sesjach, więc rotacja dotyczy pozycji bez takiego wyjścia (np. kupionych na
+regułach v1) i pozycji ze złamaną tezą.
+
 Tryb „cień” (domyślny): moduł prowadzi dwa wirtualne portfele w data/rotacja/cien.json,
 startujące z prawdziwych pozycji i gotówki z dziennika: „z_rotacja” stosuje te zasady,
 „bez_rotacji” tylko kupuje z wolnej gotówki. Oba kupują każdy KUP (kwota na pomysł), gdy mają
@@ -65,7 +69,8 @@ def status_pozycji(poz: dict, data_notowania: str, flagi: list[str], r: dict) ->
     """Wiek sygnału pozycji i jej status: w_oknie | do_rotacji | teza_zlamana."""
     typ = poz.get("typ") or typ_glowny(poz.get("typ_sygnalu"))
     wejscie = poz.get("data_wejscia") or poz.get("data_pierwszego_kupna") or poz.get("data")
-    okno = int(r["okno_sesji"].get(typ, 60))
+    # reguły v2: pozycja z wyjściem czasowym (C: 20 sesji) ma okno równe temu wyjściu
+    okno = int(poz.get("wyjscie_czasowe") or r["okno_sesji"].get(typ, 60))
     wiek = wiek_sesji(wejscie, data_notowania)
     nowe = [f for f in flagi or [] if f.split(", ")[-1][:10] >= str(wejscie)[:10]]
     if nowe:
@@ -173,7 +178,8 @@ def _kup(port: dict, k: dict, kapital: dict, kursy: dict, dzien: str, powod: str
     port["pozycje"].append({"ticker": k["ticker"], "rynek": k["rynek"], "waluta": k["waluta"],
                             "typ": typ_glowny(k.get("sygnaly")), "data_wejscia": dzien, "cena": kurs,
                             "kurs": kurs, "sztuk": sztuk, "sl": w.get("wyjscie_ze_strata"),
-                            "tp": w.get("cel"), "obrot_20s": k["fakty"].get("obrot_20s", 0)})
+                            "tp": w.get("cel"), "wyjscie_czasowe": w.get("wyjscie_czasowe_sesji"),
+                            "obrot_20s": k["fakty"].get("obrot_20s", 0)})
     port["transakcje"].append({"data": dzien, "akcja": "kupno", "ticker": k["ticker"], "cena": kurs,
                                "sztuk": sztuk, "powod": powod})
     return True
@@ -234,6 +240,11 @@ def krok_portfela(port: dict, z_rotacja: bool, dzien: str, fakty: dict, flagi: d
         elif p.get("tp") and hi >= p["tp"]:
             _sprzedaj(port, p, p["tp"], "TP", dzien)
             zdarzenia.append(f"{p['ticker']}: cel osiągnięty (TP {p['tp']})")
+        elif p.get("wyjscie_czasowe") and wiek_sesji(p["data_wejscia"], dzien) >= p["wyjscie_czasowe"]:
+            # reguły v2: zamknięcie po N sesjach bez celu i stopu, gotówka czeka na następny KUP
+            cena = f["kurs"] * (1 - szacowany_spread(p.get("obrot_20s") or 0, p["rynek"]) / 2)
+            _sprzedaj(port, p, cena, "wyjście czasowe", dzien)
+            zdarzenia.append(f"{p['ticker']}: wyjście czasowe po {p['wyjscie_czasowe']} sesjach")
     rotacje_7 = sum(1 for t in port["transakcje"] if t["akcja"] == "kupno" and t["powod"].startswith("rotacja")
                     and (date.fromisoformat(dzien) - date.fromisoformat(t["data"])).days < 7)
     for k in kup:
