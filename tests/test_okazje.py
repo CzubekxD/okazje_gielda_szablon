@@ -353,3 +353,13 @@ def test_radar_najblizej_progu_c():
     assert wynik["GPW"][0]["okno"] == "1s" and wynik["GPW"][0]["bliskosc"] == 0.8
     assert wynik["GPW"][1]["okno"] == "20s" and wynik["GPW"][1]["bliskosc"] == 0.75
     assert [x["ticker"] for x in wynik["EU"]] == ["SAP.DE"]
+
+
+def test_w_cieniu_plynnosci_tylko_gpw_miedzy_progami():
+    from okazje.sygnaly import w_cieniu_plynnosci
+    progi = {**PROGI, "plynnosc_cien_pln": 300_000}
+    assert w_cieniu_plynnosci({"obrot_20s": 500_000}, "GPW", progi)
+    assert not w_cieniu_plynnosci({"obrot_20s": 200_000}, "GPW", progi)
+    assert not w_cieniu_plynnosci({"obrot_20s": 2e6}, "GPW", progi)      # zwykły kandydat
+    assert not w_cieniu_plynnosci({"obrot_20s": 500_000}, "EU", progi)
+    assert not w_cieniu_plynnosci({"obrot_20s": 500_000}, "GPW", PROGI)  # próba wyłączona

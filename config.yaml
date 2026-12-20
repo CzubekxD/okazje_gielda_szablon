@@ -34,6 +34,9 @@ progi:
   plynnosc_min_usd: 1000000    # średni obrót dzienny (20 sesji)
   plynnosc_min_pln: 1000000    # przy mniejszym obrocie spread zjada przewagę
   plynnosc_min_eur: 1000000
+  # Próba A/B na żywo (od 21.12.2026): GPW z obrotem 300 tys.–1 mln zł liczone w cieniu (latest.json
+  # -> cien_plynnosci, poza raportem), ewaluacja porównuje je z sygnałami powyżej progu. 0 = wyłączone.
+  plynnosc_cien_pln: 300000
   flagi_okno_dni: 90           # NT 10-Q / NT 10-K w tym oknie = czerwona flaga
 
 # Uniwersum. "sp500" pobiera aktualny skład z Wikipedii. GPW i Europa: listy poniżej.

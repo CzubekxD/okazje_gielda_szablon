@@ -54,6 +54,16 @@ def plynny(f: dict, waluta: str, progi: dict) -> bool:
     return f.get("obrot_20s", 0) >= prog
 
 
+def w_cieniu_plynnosci(f: dict, rynek: str, progi: dict) -> bool:
+    """Próba A/B progu płynności GPW: obrót między plynnosc_cien_pln a plynnosc_min_pln.
+
+    Takie spółki przechodzą te same reguły C, ale trafiają tylko do `cien_plynnosci` w latest.json
+    (nie do raportu), żeby ewaluacja porównała je z sygnałami powyżej progu.
+    """
+    cien = progi.get("plynnosc_cien_pln")
+    return bool(cien) and rynek == "GPW" and cien <= f.get("obrot_20s", 0) < progi["plynnosc_min_pln"]
+
+
 def _ponad_rynek(f: dict) -> tuple[float, float, bool]:
     """(zmiana 1s ponad rynek, zmiana 20s ponad rynek, brak danych indeksu)."""
     r1, r20 = f.get("rynek_1s"), f.get("rynek_20s")

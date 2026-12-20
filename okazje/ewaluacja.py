@@ -36,6 +36,7 @@ OKNA = (5, 20, 60)       # sesje
 OKNO_GLOWNE = 20
 PRZERWA = 20             # tyle raportów bez waloru, żeby jego powrót był nowym sygnałem
 MIN_SYGNALOW = 30        # przed tym progiem liczby to szum, nie werdykt
+OD_PROBY_PLYNNOSCI = "2026-12-21"  # próba A/B progu płynności GPW (1 mln zł vs 300 tys.–1 mln zł)
 KWOTA_PLN = 50.0         # hipotetyczna kwota na każdy sygnał w portfelu systemu
 WIDELKI_SESJI = 60
 
@@ -210,6 +211,40 @@ def podsumuj(wyniki: list[dict], min_sygnalow: int = MIN_SYGNALOW) -> dict:
             "wystarczajaco": ocenione >= min_sygnalow, "min_sygnalow": min_sygnalow,
             "wg_poziomu": wg_poziomu, "widelki": widelki, "wg_wersji": wg_wersji,
             "warianty": podsumuj_warianty(wyniki)}
+
+
+def sygnaly_cienia(raporty: list[dict], od: str = OD_PROBY_PLYNNOSCI) -> list[dict]:
+    """Sygnały z próby progu płynności (pole cien_plynnosci raportów dziennych)."""
+    return sygnaly_z_raportow([{**r, "kandydaci": r.get("cien_plynnosci") or []} for r in raporty], od)
+
+
+def _grupa_plynnosci(wyniki: list[dict]) -> dict:
+    """Krótkie podsumowanie jednej grupy próby: zwrot i przewaga w oknach 5 i 20 sesji, widełki."""
+    out = {"sygnalow": len(wyniki),
+           "kup": sum(w["poziom"] == "kup" for w in wyniki),
+           "weszlo": sum(w["status"] == "ocena" for w in wyniki)}
+    for n in (5, OKNO_GLOWNE):
+        okna = [w["okna"].get(str(n)) for w in wyniki if w["okna"].get(str(n))]
+        zw = [o["zwrot"] for o in okna if o.get("zwrot") is not None]
+        pr = [o["przewaga"] for o in okna if o.get("przewaga") is not None]
+        out[f"okno_{n}"] = {"ocenionych": len(zw),
+                            "sredni_zwrot": sum(zw) / len(zw) if zw else None,
+                            "srednia_przewaga": sum(pr) / len(pr) if pr else None}
+    widelki = {k: 0 for k in ("cel", "wyjscie", "nic", "w_toku", "brak")}
+    for w in wyniki:
+        widelki[w["widelki"]["wynik"]] = widelki.get(w["widelki"]["wynik"], 0) + 1
+    out["widelki"] = widelki
+    return out
+
+
+def proba_plynnosci(wyniki_glowne: list[dict], wyniki_cienia: list[dict], od: str = OD_PROBY_PLYNNOSCI) -> dict:
+    """A = sygnały GPW powyżej progu (w raporcie), B = sygnały 300 tys.–1 mln zł (w cieniu).
+
+    Zwroty przed kosztami; spread szacujemy na ok. 0,8% (A) i 2% (B), patrz sygnaly.szacowany_spread.
+    """
+    a = [w for w in wyniki_glowne if w["rynek"] == "GPW" and w["data"] >= od and "C" in (w.get("typy") or [])]
+    return {"od": od, "A_prog_1mln": _grupa_plynnosci(a), "B_300tys_1mln": _grupa_plynnosci(wyniki_cienia),
+            "uwaga": "zwroty przed kosztami; szacowany spread A ok. 0,8%, B ok. 2%"}
 
 
 # --- portfel systemu: KWOTA_PLN na każdy sygnał ------------------------------------------------------
@@ -390,8 +425,10 @@ def main(teraz: datetime | None = None) -> dict:
     wiersze = list(csv.DictReader(plik_dziennika.open(encoding="utf-8"))) if plik_dziennika.exists() else []
     transze = _transze(wiersze)
 
-    walory = {(s["ticker"], s["rynek"]) for s in sygnaly} | {(t["ticker"], t["rynek"]) for t in transze}
-    daty = [s["data_notowania"] for s in sygnaly] + [t["data"] for t in transze] or [OD]
+    cien = sygnaly_cienia(raporty)
+    walory = ({(s["ticker"], s["rynek"]) for s in sygnaly + cien}
+              | {(t["ticker"], t["rynek"]) for t in transze})
+    daty = [s["data_notowania"] for s in sygnaly + cien] + [t["data"] for t in transze] or [OD]
     start = (date.fromisoformat(min(daty)[:10]) - timedelta(days=10)).isoformat()
     koniec = (teraz + timedelta(days=1)).date().isoformat()
 
@@ -434,6 +471,8 @@ def main(teraz: datetime | None = None) -> dict:
                                       wyniki_spolek[klucz])
         w["sciezka"] = sciezka(cena, s["data_notowania"])
     wyniki = [w for _, w in pary]
+    wyniki_cienia = [oce_sygnal(s, ceny.get((s["ticker"], s["rynek"])),
+                                benchmark_w_walucie(spy, kursy.get(s["waluta"]))) for s in cien]
     wplaty = sorted(r.get("data", "") for r in wiersze if (r.get("akcja") or "").strip().lower() in ("wplata", "wpłata"))
     braki = sorted({w["ticker"] for w in wyniki if w["status"] == "brak_notowan"})
     if braki:
@@ -449,6 +488,7 @@ def main(teraz: datetime | None = None) -> dict:
         "decyzje": decyzje(wiersze, ceny, spy, kursy),
         "tapniecia": ocen_tapniecia(tapniecia_z_raportow([r for r in raporty if r.get("data", "") >= OD]),
                                     spy, wplaty),
+        "proba_plynnosci": proba_plynnosci(wyniki, wyniki_cienia),
         "bledy": bledy,
     })
     (KATALOG / "data" / "ewaluacja.json").write_text(json.dumps(wynik, ensure_ascii=False, indent=1),

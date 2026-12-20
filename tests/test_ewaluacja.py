@@ -246,3 +246,24 @@ def test_sygnal_z_gpw_gdy_spy_nie_ma_jeszcze_sesji_po_wejsciu():
     seria = portfel_systemu([(s, w)], {("X", "GPW"): cena}, spy, {"USD": None, "PLN": kurs})
     assert math.isclose(seria[-1]["system"], 55.0)
     assert math.isclose(seria[-1]["spy"], 50.0)
+
+
+def test_proba_plynnosci_rozdziela_grupy():
+    from okazje.ewaluacja import proba_plynnosci, sygnaly_cienia
+    raporty = [{"data": "2026-12-20", "kandydaci": [], "cien_plynnosci": [{"ticker": "OLD", "rynek": "GPW"}]},
+               {"data": "2026-12-22", "kandydaci": [],
+                "cien_plynnosci": [{"ticker": "SLV", "rynek": "GPW", "waluta": "PLN", "poziom": "kup",
+                                    "sygnaly": ["C"], "fakty": {"data_notowania": "2026-12-21"}}]}]
+    cien = sygnaly_cienia(raporty)
+    assert [s["ticker"] for s in cien] == ["SLV"]  # przed startem próby się nie liczy
+
+    def w(t, r, data, zwrot, typy=("C",), poziom="kup"):
+        return {"ticker": t, "rynek": r, "data": data, "poziom": poziom, "typy": list(typy), "status": "ocena",
+                "okna": {"5": {"zwrot": zwrot, "przewaga": zwrot - 0.01}, "20": None, "60": None},
+                "widelki": {"wynik": "w_toku"}}
+    glowne = [w("KTY", "GPW", "2026-12-22", 0.03), w("ETN", "USA", "2026-12-22", 0.05),
+              w("PKO", "GPW", "2026-12-19", 0.10), w("XYZ", "GPW", "2026-12-23", 0.0, typy=("D",))]
+    p = proba_plynnosci(glowne, [w("SLV", "GPW", "2026-12-22", -0.01)])
+    assert p["A_prog_1mln"]["sygnalow"] == 1 and p["B_300tys_1mln"]["sygnalow"] == 1
+    assert abs(p["A_prog_1mln"]["okno_5"]["sredni_zwrot"] - 0.03) < 1e-9
+    assert p["B_300tys_1mln"]["okno_20"]["ocenionych"] == 0

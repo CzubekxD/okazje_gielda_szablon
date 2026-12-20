@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import ceny, konfig, kontekst, rotacja, sesje, wezwania
-from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki, radar,
+from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki, radar, w_cieniu_plynnosci,
                       sygnal_insiderzy, sygnal_lista, sygnal_przecena, tapniecie_rynku, ustal_poziom,
                       wielkosc_pozycji)
 
@@ -87,7 +87,7 @@ def main(dzis: date | None = None) -> dict:
         if indeks:
             f["rynek_1s"], f["rynek_20s"] = indeks["zmiana_1s"], indeks["zmiana_20s"]
         k = Kandydat(ticker=t, rynek=r, waluta=waluta, fakty=f)
-        if plynny(f, waluta, progi):
+        if plynny(f, waluta, progi) or w_cieniu_plynnosci(f, r, progi):
             sygnal_przecena(k, progi)
         kandydaci[(t, r)] = k
 
@@ -129,7 +129,7 @@ def main(dzis: date | None = None) -> dict:
     odrzucone = []
     dane_kontekstu: dict[tuple, dict] = {}
     for klucz, k in kandydaci.items():
-        if "C" not in k.sygnaly or not plynny(k.fakty, k.waluta, progi):
+        if "C" not in k.sygnaly or not (plynny(k.fakty, k.waluta, progi) or w_cieniu_plynnosci(k.fakty, k.rynek, progi)):
             continue
         try:
             d = kontekst.dane_spolki(ceny.symbol_yahoo(k.ticker, k.rynek), z_historia=True)
@@ -139,13 +139,24 @@ def main(dzis: date | None = None) -> dict:
         dane_kontekstu[klucz] = d
         powod = bramka_wiadomosci(k, d["wyniki_przeszle"], wiadomosci_8k.get(klucz, []))
         powod = powod or flagi_nozy(k, d["finanse"], progi)
+        if powod and not plynny(k.fakty, k.waluta, progi):
+            continue  # próba progu płynności: odrzucone w cieniu nie idą do raportu
         if powod:
             odrzucone.append({"ticker": k.ticker, "rynek": k.rynek, "powod": powod,
                               "zmiana_1s": k.fakty["zmiana_1s"], "zmiana_20s": k.fakty["zmiana_20s"]})
 
-    wybrani = []
+    wybrani, cien_plynnosci = [], []
     for k in kandydaci.values():
         if not k.sygnaly:
+            continue
+        if "C" in k.sygnaly and w_cieniu_plynnosci(k.fakty, k.rynek, progi):
+            # próba A/B progu płynności: liczone jak kandydat, ale poza raportem
+            ustal_poziom(k, progi)
+            policz_widelki(k)
+            wielkosc_pozycji(k, cfg["kapital"], kursy[k.waluta])
+            if k.poziom == "kup" and k.pozycja and not k.pozycja["oplacalny"]:
+                k.poziom = "obserwuj"
+            cien_plynnosci.append(k)
             continue
         if not plynny(k.fakty, k.waluta, progi) and "D" not in k.sygnaly:
             continue
@@ -213,6 +224,7 @@ def main(dzis: date | None = None) -> dict:
         "tapniecie_rynku": tapniecie_rynku(rynek.get(("SPY", "USA")), rynek.get(("^VIX", "USA")), progi),
         "odrzucone_przeceny": odrzucone,
         "radar": radar(kandydaci.values(), progi),
+        "cien_plynnosci": [asdict(k) for k in cien_plynnosci],
         "zamrozone": zamrozone,
         "wezwania": oceny_wezwan,
         "statystyki": {"uniwersum": len(uniwersum), "z_notowaniami": len(podsum),
