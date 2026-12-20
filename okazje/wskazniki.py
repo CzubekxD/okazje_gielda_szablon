@@ -32,6 +32,21 @@ def sredni_obrot(df: pd.DataFrame, sesje: int = 20) -> float:
     return float((okno["Close"] * okno["Volume"]).mean())
 
 
+def sesji_zamrozonych(df: pd.DataFrame) -> int:
+    """Ile ostatnich sesji z rzędu ma zerowy wolumen i kurs bez zmian.
+
+    Tak wygląda walor, którego Yahoo przestało aktualizować (np. PZU.WA od 13.10.2026): dopisuje
+    sesje z ostatnim kursem. To błąd danych, a nie brak płynności.
+    """
+    n = 0
+    close, vol = df["Close"].to_numpy(), df["Volume"].fillna(0).to_numpy()
+    for i in range(len(df) - 1, 0, -1):
+        if vol[i] != 0 or close[i] != close[i - 1]:
+            break
+        n += 1
+    return n
+
+
 def podsumuj(df: pd.DataFrame) -> dict:
     """Zestaw liczb do arkusza faktów jednego waloru."""
     df = df.dropna(subset=["Close"])
@@ -50,4 +65,5 @@ def podsumuj(df: pd.DataFrame) -> dict:
         "atr14": round(atr(df), 4),
         "atr20": round(atr(df, 20), 4),
         "obrot_20s": round(sredni_obrot(df), 0),
+        "sesji_zamrozonych": sesji_zamrozonych(df),
     }

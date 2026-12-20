@@ -54,16 +54,50 @@ def plynny(f: dict, waluta: str, progi: dict) -> bool:
     return f.get("obrot_20s", 0) >= prog
 
 
+def _ponad_rynek(f: dict) -> tuple[float, float, bool]:
+    """(zmiana 1s ponad rynek, zmiana 20s ponad rynek, brak danych indeksu)."""
+    r1, r20 = f.get("rynek_1s"), f.get("rynek_20s")
+    bez_indeksu = r1 is None or r20 is None or any(isinstance(x, float) and math.isnan(x) for x in (r1, r20))
+    return (f["zmiana_1s"] - (0.0 if bez_indeksu else r1),
+            f["zmiana_20s"] - (0.0 if bez_indeksu else r20), bez_indeksu)
+
+
+def radar(kandydaci, progi: dict, rynki=("GPW", "EU"), ile: int = 3) -> dict:
+    """Płynne walory bez sygnału C najbliżej progu przeceny, po `ile` na rynek.
+
+    Pokazuje w raporcie, że GPW i Europa są obserwowane, choć rzadko dają sygnał.
+    bliskosc = ułamek progu C już osiągnięty (1.0 = sygnał), większy z 1 i 20 sesji.
+    """
+    wynik = {}
+    for r in rynki:
+        lista = []
+        for k in kandydaci:
+            f = k.fakty
+            if k.rynek != r or "C" in k.sygnaly or not plynny(f, k.waluta, progi) or f.get("sesji_zamrozonych", 0) >= 5:
+                continue
+            if any(isinstance(f.get(x), float) and math.isnan(f[x]) for x in ("zmiana_1s", "zmiana_20s")):
+                continue
+            w1, w20, bez_indeksu = _ponad_rynek(f)
+            b1, b20 = w1 / progi["przecena_1_sesja"], w20 / progi["przecena_20_sesji"]
+            if max(b1, b20) >= 1:
+                continue  # sygnał zdjęty bramką: jest w odrzucone_przeceny
+            lista.append({"ticker": k.ticker, "kurs": f["kurs"], "zmiana_1s": f["zmiana_1s"],
+                          "zmiana_20s": f["zmiana_20s"], "ponad_rynek_1s": round(w1, 4),
+                          "ponad_rynek_20s": round(w20, 4), "bliskosc": round(max(b1, b20), 3),
+                          "okno": "1s" if b1 >= b20 else "20s", "bez_indeksu": bez_indeksu})
+        lista.sort(key=lambda x: -x["bliskosc"])
+        wynik[r] = lista[:ile]
+    return wynik
+
+
 def sygnal_przecena(k: Kandydat, progi: dict) -> None:
     """Typ C: spadek ponad rynek (akcja minus indeks rynku) w 1 albo 20 sesjach.
 
     Bez danych indeksu (fakty rynek_1s / rynek_20s) liczy spadek surowy i mówi o tym w powodach.
     """
     f = k.fakty
+    w1, w20, bez_indeksu = _ponad_rynek(f)
     r1, r20 = f.get("rynek_1s"), f.get("rynek_20s")
-    bez_indeksu = r1 is None or r20 is None or any(isinstance(x, float) and math.isnan(x) for x in (r1, r20))
-    w1 = f["zmiana_1s"] - (0.0 if bez_indeksu else r1)
-    w20 = f["zmiana_20s"] - (0.0 if bez_indeksu else r20)
     dopisek = " (brak danych indeksu: spadek surowy)" if bez_indeksu else ""
     if w1 <= progi["przecena_1_sesja"]:
         rodzaj, spadek, opis = "1s", f["zmiana_1s"], f"spadek {_pct(f['zmiana_1s'])} w jednej sesji"

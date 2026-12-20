@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import ceny, konfig, kontekst, rotacja, sesje, wezwania
-from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki,
+from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki, radar,
                       sygnal_insiderzy, sygnal_lista, sygnal_przecena, tapniecie_rynku, ustal_poziom,
                       wielkosc_pozycji)
 
@@ -72,6 +72,13 @@ def main(dzis: date | None = None) -> dict:
         bledy.insert(0, f"NIEAKTUALNE KURSY: {aktualnosc['nieaktualne']} walorów bez sesji "
                         f"{aktualnosc['oczekiwana_sesja']} (np. {', '.join(aktualnosc['przyklady'][:3])}); "
                         "sygnały i widełki liczone ze starszych cen, chyba że to święto giełdowe")
+
+    # Walory, których Yahoo nie aktualizuje (zerowy wolumen i stały kurs): błąd danych, nie brak płynności
+    zamrozone = sorted(f"{t} ({r}, kurs {f['kurs']} od {f['sesji_zamrozonych']} sesji)"
+                       for (t, r), f in podsum.items() if f.get("sesji_zamrozonych", 0) >= 5)
+    if zamrozone:
+        bledy.insert(0, "ZAMROŻONE DANE (Yahoo nie aktualizuje, sprawdź w XTB, czy walor jest notowany): "
+                        + ", ".join(zamrozone))
 
     kandydaci: dict[tuple, Kandydat] = {}
     for (t, r), f in podsum.items():
@@ -205,6 +212,8 @@ def main(dzis: date | None = None) -> dict:
         "aktualnosc": aktualnosc,
         "tapniecie_rynku": tapniecie_rynku(rynek.get(("SPY", "USA")), rynek.get(("^VIX", "USA")), progi),
         "odrzucone_przeceny": odrzucone,
+        "radar": radar(kandydaci.values(), progi),
+        "zamrozone": zamrozone,
         "wezwania": oceny_wezwan,
         "statystyki": {"uniwersum": len(uniwersum), "z_notowaniami": len(podsum),
                         "wg_rynku": {r: {"uniwersum": sum(x == r for _, x in uniwersum),

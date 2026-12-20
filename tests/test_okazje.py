@@ -322,3 +322,34 @@ def test_pozycja_w_eur_z_przewalutowaniem():
 def test_oczekiwana_sesja_europa():
     assert oczekiwana_sesja("EU", _utc("2026-12-15T16:00")).isoformat() == "2026-12-14"
     assert oczekiwana_sesja("EU", _utc("2026-12-15T17:00")).isoformat() == "2026-12-15"
+
+
+def test_sesji_zamrozonych_wykrywa_zatrzymane_dane():
+    from okazje.wskazniki import sesji_zamrozonych
+    df = _df([100 + i for i in range(30)] + [129] * 6)
+    df.loc[df.index[-6:], "Volume"] = 0
+    assert sesji_zamrozonych(df) == 6
+    assert sesji_zamrozonych(_df([100] * 30)) == 0  # stały kurs, ale jest wolumen
+    assert podsumuj(df)["sesji_zamrozonych"] == 6
+
+
+def test_radar_najblizej_progu_c():
+    from okazje.sygnaly import radar
+    progi = {**PROGI, "plynnosc_min_eur": 1e6}
+
+    def k(t, r, z1, z20, obrot=5e6, rynek_1s=0.0, rynek_20s=0.0, **kw):
+        return Kandydat(ticker=t, rynek=r, waluta={"GPW": "PLN", "EU": "EUR", "USA": "USD"}[r],
+                        fakty={"kurs": 10.0, "zmiana_1s": z1, "zmiana_20s": z20, "obrot_20s": obrot,
+                               "rynek_1s": rynek_1s, "rynek_20s": rynek_20s, **kw})
+    lista = [k("A", "GPW", -0.02, -0.15), k("B", "GPW", -0.08, 0.0), k("C", "GPW", 0.01, -0.05),
+             k("D", "GPW", 0.0, -0.19, obrot=1e5),                  # niepłynny
+             k("E", "GPW", 0.0, -0.19, sesji_zamrozonych=20),        # zamrożone dane
+             k("F", "GPW", 0.0, -0.30),                              # ponad progiem (bramka zdjęła C)
+             k("G", "GPW", -0.05, -0.18, rynek_20s=-0.10),          # spadek razem z rynkiem
+             k("SAP.DE", "EU", -0.03, -0.04), k("X", "USA", -0.09, 0.0, obrot=1e9)]
+    wynik = radar(lista, progi)
+    assert set(wynik) == {"GPW", "EU"}
+    assert [x["ticker"] for x in wynik["GPW"]] == ["B", "A", "G"]
+    assert wynik["GPW"][0]["okno"] == "1s" and wynik["GPW"][0]["bliskosc"] == 0.8
+    assert wynik["GPW"][1]["okno"] == "20s" and wynik["GPW"][1]["bliskosc"] == 0.75
+    assert [x["ticker"] for x in wynik["EU"]] == ["SAP.DE"]

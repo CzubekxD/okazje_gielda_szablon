@@ -30,6 +30,9 @@ def main() -> int:
         stare = sorted(f"{t} ({podsum[(t, r)]['data_notowania']})" for t, r in ok
                        if sesje.nieaktualny(podsum[(t, r)]["data_notowania"], r))
         print(f"  bez ostatniej sesji: {stare}")
+        zamr = sorted(f"{t} (od {podsum[(t, r)]['sesji_zamrozonych']} sesji)" for t, r in ok
+                      if podsum[(t, r)].get("sesji_zamrozonych", 0) >= 5)
+        print(f"  zamrożone (zerowy wolumen, stały kurs): {zamr}")
     print(f"Bez notowań ({len(braki)}): {braki}")
     for b in bledy[:30]:
         print("  ", b)
