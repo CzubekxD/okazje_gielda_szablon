@@ -31,7 +31,7 @@ jobs:
           print("tapniecie", d.get("tapniecie_rynku"))
           print("odrzucone", d.get("odrzucone_przeceny"))
           for k in d["kandydaci"]:
-              print(k["poziom"], k["ticker"], k["rynek"], k["sygnaly"], k["powody"], k["widelki"], k.get("insider"), k["flagi"])
+              print(k["poziom"], k.get("grupa"), k["ticker"], k["rynek"], k["sygnaly"], k["powody"], k["widelki"], k["pozycja"], k.get("insider"), k["flagi"])
           print("wezwania", d.get("wezwania"))
           print("bledy", d["liczba_bledow"], d["bledy"][:10])
           PY

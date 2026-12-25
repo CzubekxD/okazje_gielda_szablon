@@ -30,15 +30,40 @@ def zbuduj_uniwersum(cfg: dict, bledy: list[str]) -> list[tuple[str, str]]:
             usa = ceny.sklad_sp500()
         except Exception as e:  # noqa: BLE001
             bledy.append(f"skład S&P 500: {e}")
+    if u.get("usa_srednie") == "sp400":
+        try:
+            poza_xtb = set(u.get("usa_poza_xtb") or [])
+            usa += [t for t in ceny.sklad_sp400() if t not in poza_xtb]
+        except Exception as e:  # noqa: BLE001
+            bledy.append(f"skład S&P MidCap 400: {e}")
     usa += [t.upper() for t in u.get("usa_dodatkowe") or []]
     lista = [(t, "USA") for t in dict.fromkeys(usa)]
     lista += [(str(t).upper(), "GPW") for t in dict.fromkeys(u.get("gpw") or [])]
-    lista += [(str(t).upper(), "EU") for t in dict.fromkeys(u.get("europa") or [])]
+    lista += [(str(t).upper(), "EU") for t in dict.fromkeys((u.get("europa") or []) + (u.get("stoxx") or []))]
     for p in cfg.get("lista_obserwacyjna") or []:
         para = ceny.rynek_z_symbolu(p["ticker"])
         if para not in lista:
             lista.append(para)
     return lista
+
+
+def grupy_walorow(cfg: dict) -> dict[tuple[str, str], str]:
+    """Skąd pochodzi walor: „S&P 400” i „STOXX 600” (nowe od 26.12.2026); reszta to „S&P 500”, „GPW”, „Europa”.
+
+    Raport pokazuje grupę przy kandydacie, a ewaluacja liczy grupy osobno (w próbie na historii nowe były słabsze).
+    """
+    u = cfg["uniwersum"]
+    grupy = {(str(t).upper(), "EU"): "STOXX 600" for t in u.get("stoxx") or []}
+    if u.get("usa_srednie") == "sp400":
+        try:
+            grupy |= {(t, "USA"): "S&P 400" for t in ceny.sklad_sp400()}
+            grupy |= {(t, "USA"): "S&P 500" for t in ceny.sklad_sp500()} if u.get("usa") == "sp500" else {}
+        except Exception as e:  # noqa: BLE001
+            log.warning("grupy walorów: %s", e)  # ten sam błąd jest już w bledy z zbuduj_uniwersum
+    return grupy
+
+
+GRUPA_RYNKU = {"USA": "S&P 500", "GPW": "GPW", "EU": "Europa"}
 
 
 def _ticker_rynek(wiersz: dict) -> tuple[str, str]:
@@ -54,11 +79,13 @@ def main(dzis: date | None = None) -> dict:
     progi, bledy = cfg["progi"], []
 
     uniwersum = zbuduj_uniwersum(cfg, bledy)
+    grupy = grupy_walorow(cfg)
+    cale_akcje = {str(t).upper() for t in cfg["uniwersum"].get("tylko_cale_akcje") or []}
     log.info("Uniwersum: %d walorów", len(uniwersum))
     podsum, b = ceny.pobierz(uniwersum)
     bledy += b
     kursy = {"PLN": 1.0}
-    for waluta, zapas in (("USD", 4.0), ("EUR", 4.25)):
+    for waluta, zapas in ceny.KURS_ZAPASOWY_PLN.items():
         try:
             kursy[waluta] = ceny.kurs_pln(waluta)
         except Exception as e:  # noqa: BLE001
@@ -82,12 +109,17 @@ def main(dzis: date | None = None) -> dict:
 
     kandydaci: dict[tuple, Kandydat] = {}
     for (t, r), f in podsum.items():
-        waluta = ceny.WALUTA_RYNKU[r]
+        waluta = ceny.waluta_waloru(t, r)
+        if waluta not in ("USD", "PLN", "EUR"):
+            # próg płynności i szacunek spreadu są w EUR: 1 mln SEK to nie to samo co 1 mln EUR
+            f["obrot_20s"] = round(f["obrot_20s"] * kursy[waluta] / kursy["EUR"])
         indeks = rynek.get(INDEKS_RYNKU[r])
         if indeks:
             f["rynek_1s"], f["rynek_20s"] = indeks["zmiana_1s"], indeks["zmiana_20s"]
-        k = Kandydat(ticker=t, rynek=r, waluta=waluta, fakty=f)
-        if plynny(f, waluta, progi) or w_cieniu_plynnosci(f, r, progi):
+        k = Kandydat(ticker=t, rynek=r, waluta=waluta, fakty=f, grupa=grupy.get((t, r), GRUPA_RYNKU[r]))
+        if min(f["zmiana_1s"], f["zmiana_20s"]) <= -0.75:
+            bledy.append(f"{t}: spadek o ponad 75% wygląda na błąd danych (np. funty zamiast pensów), pominięto")
+        elif plynny(f, waluta, progi) or w_cieniu_plynnosci(f, r, progi):
             sygnal_przecena(k, progi)
         kandydaci[(t, r)] = k
 
@@ -162,7 +194,7 @@ def main(dzis: date | None = None) -> dict:
             continue
         ustal_poziom(k, progi)
         policz_widelki(k)
-        wielkosc_pozycji(k, cfg["kapital"], kursy[k.waluta])
+        wielkosc_pozycji(k, cfg["kapital"], kursy[k.waluta], k.ticker in cale_akcje)
         if k.poziom == "kup" and k.pozycja and not k.pozycja["oplacalny"]:
             k.poziom = "obserwuj"
             k.powody.append("po kosztach i podatku zysk przy celu poniżej progu: nieopłacalne")

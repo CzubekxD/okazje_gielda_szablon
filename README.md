@@ -9,7 +9,7 @@ dane zbiera darmowe GitHub Actions, a raport pisze Twój LLM (np. Claude) w zapl
 ## Jak to działa
 
 1. **ok. 5:45 (dni sesyjne), GitHub Actions** – `python -m okazje.run`:
-   - ceny z Yahoo Finance: S&P 500, GPW (WIG20 + mWIG40 + sWIG80), Europa w EUR (DAX + CAC 40 + Euro Stoxx 50)
+   - ceny z Yahoo Finance: S&P 500, S&P MidCap 400, GPW (WIG20 + mWIG40 + sWIG80), Europa (DAX + CAC 40 + Euro Stoxx 50 + reszta STOXX Europe 600 dostępna w XTB)
      i lista obserwacyjna; na GPW i w Europie działa tylko sygnał przeceny (C),
    - zakupy insiderów (Form 4) i czerwone flagi (NT 10-Q/10-K, 8-K pkt 4.02) z SEC EDGAR,
    - sygnały A–D, bramki ryzyka, widełki i wielkość pozycji,

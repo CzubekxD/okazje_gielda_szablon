@@ -42,6 +42,7 @@ class Kandydat:
     data_wynikow: str = ""
     insider: dict = field(default_factory=dict)
     wersja_regul: str = WERSJA_REGUL
+    grupa: str = ""  # "S&P 500" | "S&P 400" | "STOXX 600" | "Europa" | "GPW"
 
 
 def _pct(x: float) -> str:
@@ -49,7 +50,8 @@ def _pct(x: float) -> str:
 
 
 def plynny(f: dict, waluta: str, progi: dict) -> bool:
-    klucz = {"USD": "plynnosc_min_usd", "PLN": "plynnosc_min_pln", "EUR": "plynnosc_min_eur"}[waluta]
+    """Próg obrotu w walucie waloru; dla GBP, CHF, SEK, DKK i NOK run przelicza obrót na EUR."""
+    klucz = {"USD": "plynnosc_min_usd", "PLN": "plynnosc_min_pln", "EUR": "plynnosc_min_eur"}.get(waluta, "plynnosc_min_eur")
     prog = progi.get(klucz, progi["plynnosc_min_usd"])
     return f.get("obrot_20s", 0) >= prog
 
@@ -241,7 +243,9 @@ def policz_widelki(k: Kandydat) -> None:
     cel = min(tretina, wejscie + 1.5 * atr20) if tretina > wejscie else wejscie + 1.5 * atr20
     # stop awaryjny: przy kupowaniu przecen ciasny stop szkodzi (Kaminski-Lo, Connors, próba 12.2026)
     stop = max(wejscie * 0.75, min(wejscie * 0.85, wejscie - 3 * atr20))
-    k.widelki = {k_: round(v, 2) for k_, v in
+    # Europa ma akcje po kilkadziesiąt pensów: dwa miejsca po przecinku to tam błąd rzędu 1%
+    miejsc = 4 if k.rynek == "EU" and kurs < 10 else 2
+    k.widelki = {k_: round(v, miejsc) for k_, v in
                  {"strefa_od": od, "strefa_do": do, "wyjscie_ze_strata": stop, "cel": cel}.items()}
     k.widelki["waznosc_sesji"] = 5
     k.widelki["wyjscie_czasowe_sesji"] = WYJSCIE_CZASOWE_SESJI
@@ -269,10 +273,21 @@ def szacowany_spread(obrot: float, rynek: str) -> float:
     return 0.003 if obrot >= 10e6 else 0.008 if obrot >= 1e6 else 0.02
 
 
-def wielkosc_pozycji(k: Kandydat, kapital: dict, kurs_waluty: float) -> None:
-    """Stała kwota na pomysł. Poza GPW akcje ułamkowe (XTB), na GPW tylko całe akcje.
+# Podatek od zakupu akcji doliczany przez XTB (tabela opłat z 14.03.2026): UK 0,5% (spółki irlandzkie 1%),
+# Francja 0,4%, Hiszpania 0,2%, Włochy 0,1%. Trzy ostatnie dotyczą tylko spółek z siedzibą w danym kraju.
+PODATEK_ZAKUPU = {".L": 0.005, ".PA": 0.004, ".MC": 0.002, ".MI": 0.001}
+PODATEK_WYJATKI = {"DCC.L": 0.01, **dict.fromkeys(
+    ("AIR.PA", "ENX.PA", "TE.PA", "STMPA.PA", "STLAP.PA", "RACE.MI", "CPR.MI", "IVG.MI", "TEN.MI", "FER.MC"), 0.0)}
 
-    kurs_waluty = ile złotych za 1 jednostkę waluty kandydata (USD albo EUR); dla PLN bez znaczenia.
+
+def podatek_zakupu(ticker: str) -> float:
+    return PODATEK_WYJATKI.get(ticker, PODATEK_ZAKUPU.get("." + ticker.rsplit(".", 1)[-1], 0.0))
+
+
+def wielkosc_pozycji(k: Kandydat, kapital: dict, kurs_waluty: float, cale_akcje: bool = False) -> None:
+    """Stała kwota na pomysł. Poza GPW akcje ułamkowe (XTB), na GPW i przy cale_akcje tylko całe akcje.
+
+    kurs_waluty = ile złotych za 1 jednostkę waluty kandydata; dla PLN bez znaczenia.
     """
     w = k.widelki
     if not w or "wyjscie_ze_strata" not in w:
@@ -281,26 +296,33 @@ def wielkosc_pozycji(k: Kandydat, kapital: dict, kurs_waluty: float) -> None:
     fx = 1.0 if k.waluta == kapital["waluta"] else kurs_waluty
     subkonto = k.waluta in (kapital.get("subkonta_walutowe") or [])
     koszt_fx = kapital["koszt_przewalutowania"] if fx != 1.0 and not subkonto else 0.0
-    cena_pln = wejscie * fx * (1 + koszt_fx)
+    podatek = podatek_zakupu(k.ticker) if k.rynek == "EU" else 0.0
+    cena_pln = wejscie * fx * (1 + koszt_fx + podatek)
     budzet = kapital["kwota_na_pomysl"]
-    if k.rynek == "GPW" or not kapital.get("ulamkowe_poza_gpw", False):
+    minimum = (kapital.get("minimum_zakupu") or {}).get(k.waluta, 0)
+    uwaga = ""
+    if minimum * fx > budzet:
+        szt = 0.0
+        uwaga = f"minimalny zakup w XTB to {minimum} {k.waluta} (ok. {minimum * fx:.0f} zł), więcej niż kwota na pomysł"
+    elif k.rynek == "GPW" or cale_akcje or not kapital.get("ulamkowe_poza_gpw", False):
         szt = float(math.floor(budzet / cena_pln))
     else:
         szt = math.floor(budzet / cena_pln * 10000) / 10000
     # poślizg: przy luce cenowej sprzedaż wypada poniżej poziomu wyjścia; bufor 0,5 ATR
     atr = k.fakty.get("atr14", 0) or 0
     poslizg = 0.5 * atr if atr == atr else 0.0
-    strata_na_akcje = ((wejscie - w["wyjscie_ze_strata"] + poslizg) + wejscie * 2 * koszt_fx) * fx
+    strata_na_akcje = ((wejscie - w["wyjscie_ze_strata"] + poslizg) + wejscie * (2 * koszt_fx + podatek)) * fx
     # zysk netto przy celu: po spreadzie, przewalutowaniu i podatku Belki
     spread = szacowany_spread(k.fakty.get("obrot_20s", 0), k.rynek)
     brutto = w["cel"] / wejscie - 1
-    przed_podatkiem = brutto - spread - 2 * koszt_fx
+    koszty = spread + 2 * koszt_fx + podatek
+    przed_podatkiem = brutto - koszty
     belka = kapital.get("podatek_belki", 0.19)
     netto = przed_podatkiem * (1 - belka) if przed_podatkiem > 0 else przed_podatkiem
     oplacalny = netto >= kapital.get("min_zysk_netto", 0.05)
     k.pozycja = {
         "zysk_brutto_proc": round(brutto, 4),
-        "koszty_proc": round(spread + 2 * koszt_fx, 4),
+        "koszty_proc": round(koszty, 4),
         "zysk_netto_proc": round(netto, 4),
         "zysk_netto_pln": round(szt * cena_pln * netto, 2),
         "horyzont_dni": w.get("horyzont_dni"),
@@ -310,5 +332,5 @@ def wielkosc_pozycji(k: Kandydat, kapital: dict, kurs_waluty: float) -> None:
         "sztuk": szt,
         "wartosc_pln": round(szt * cena_pln, 2),
         "strata_przy_wyjsciu_pln": round(szt * strata_na_akcje, 2),
-        "uwaga": f"1 akcja kosztuje ok. {cena_pln:.0f} zł, więcej niż kwota na pomysł" if szt == 0 else "",
+        "uwaga": uwaga or (f"1 akcja kosztuje ok. {cena_pln:.0f} zł, więcej niż kwota na pomysł" if szt == 0 else ""),
     }

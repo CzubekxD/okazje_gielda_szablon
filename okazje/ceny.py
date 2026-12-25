@@ -5,6 +5,7 @@ import io
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import pandas as pd
 import requests
@@ -15,17 +16,54 @@ from .wskazniki import podsumuj
 
 log = logging.getLogger(__name__)
 WIKI_SP500 = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+WIKI_SP400 = "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies"
+
+
+@lru_cache  # skład pobrany raz jest ten sam w całym przebiegu (run dzieli po nim spółki na raport i cień)
+def _sklad_z_wikipedii(url: str, minimum: int) -> tuple[str, ...]:
+    html = requests.get(url, headers={"User-Agent": "Mozilla/5.0 okazje-gieldowe"}, timeout=30).text
+    tabela = next(t for t in pd.read_html(io.StringIO(html)) if "Symbol" in t.columns)
+    sklad = [s.replace(".", "-") for s in tabela["Symbol"].astype(str)]
+    if len(sklad) < minimum:  # zmieniony układ strony: lepiej błąd w raporcie niż po cichu mniej spółek
+        raise ValueError(f"tylko {len(sklad)} spółek w tabeli {url}")
+    return tuple(sklad)
 
 
 def sklad_sp500() -> list[str]:
-    html = requests.get(WIKI_SP500, headers={"User-Agent": "Mozilla/5.0 okazje-gieldowe"}, timeout=30).text
-    tabela = pd.read_html(io.StringIO(html))[0]
-    return [s.replace(".", "-") for s in tabela["Symbol"].astype(str)]
+    return list(_sklad_z_wikipedii(WIKI_SP500, 450))
 
 
-# Waluta notowań na rynku. "EU" = giełdy strefy euro (tickery z sufiksem Yahoo, np. SAP.DE).
+def sklad_sp400() -> list[str]:
+    """S&P MidCap 400: średnie spółki z USA."""
+    return list(_sklad_z_wikipedii(WIKI_SP400, 350))
+
+
+# Waluta notowań na rynku. "EU" = giełdy europejskie (tickery z sufiksem Yahoo, np. SAP.DE); poza strefą euro
+# walutę daje sufiks (WALUTA_SUFIKSU).
 WALUTA_RYNKU = {"USA": "USD", "GPW": "PLN", "EU": "EUR"}
-SUFIKSY_EU = (".DE", ".PA", ".AS", ".MI", ".MC", ".BR", ".HE", ".LS", ".VI", ".IR")
+SUFIKSY_EU = (".DE", ".PA", ".AS", ".MI", ".MC", ".BR", ".HE", ".LS", ".VI", ".IR",
+              ".L", ".SW", ".ST", ".CO", ".OL")
+WALUTA_SUFIKSU = {".L": "GBP", ".SW": "CHF", ".ST": "SEK", ".CO": "DKK", ".OL": "NOK"}
+# Kurs przyjmowany, gdy Yahoo nie odda bieżącego (grudzień 2026)
+KURS_ZAPASOWY_PLN = {"USD": 4.0, "EUR": 4.25, "GBP": 5.3, "CHF": 4.8, "SEK": 0.39, "DKK": 0.59, "NOK": 0.41}
+
+
+def sufiks(ticker: str) -> str:
+    return "." + ticker.rsplit(".", 1)[1] if "." in ticker else ""
+
+
+def waluta_waloru(ticker: str, rynek: str) -> str:
+    if rynek != "EU":
+        return WALUTA_RYNKU[rynek]
+    return WALUTA_SUFIKSU.get(sufiks(ticker), "EUR")
+
+
+def w_funtach(ticker: str, df: pd.DataFrame) -> pd.DataFrame:
+    """Londyn notuje w pensach; dalej wszystko liczymy w funtach."""
+    if sufiks(ticker) != ".L":
+        return df
+    kolumny = [k for k in ("Open", "High", "Low", "Close", "Adj Close") if k in df.columns]
+    return df.assign(**{k: df[k] / 100 for k in kolumny})
 
 
 def symbol_yahoo(ticker: str, rynek: str) -> str:
@@ -62,7 +100,7 @@ def _pobierz_paczki(lista: list[str], bledy: list[str], **parametry) -> dict:
             continue
         for sym in paczka:
             try:
-                wynik[sym] = (dane[sym] if len(paczka) > 1 else dane).dropna(subset=["Close"])
+                wynik[sym] = w_funtach(sym, (dane[sym] if len(paczka) > 1 else dane).dropna(subset=["Close"]))
             except Exception as e:  # noqa: BLE001
                 bledy.append(f"{sym}: {e}")
     return wynik

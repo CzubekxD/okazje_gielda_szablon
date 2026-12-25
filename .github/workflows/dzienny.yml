@@ -18,7 +18,7 @@ jobs:
     # Publiczny szablon nie zbiera danych, robią to dopiero prywatne kopie testerów.
     if: github.repository != 'CzubekxD/okazje_gielda_szablon'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

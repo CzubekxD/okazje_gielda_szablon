@@ -9,6 +9,7 @@ kapital:
   kwota_na_pomysl: 50          # stała kwota na jedną pozycję (2 pomysły miesięcznie)
   ulamkowe_poza_gpw: true      # XTB: akcje ułamkowe dla USA/UE; na GPW całe akcje
   koszt_przewalutowania: 0.005 # XTB: 0,5% przy przewalutowaniu
+  minimum_zakupu: {SEK: 100, DKK: 100, NOK: 100}  # XTB: najmniejsza transakcja (w walucie akcji)
   subkonta_walutowe: [EUR, USD] # masz w XTB subkonto w tej walucie: brak kosztu przewalutowania
   podatek_belki: 0.19          # od zysku; 0 jeśli kupujesz na IKE/IKZE
   min_zysk_netto: 0.02         # poniżej tego zysku netto przy celu pomysł = nieopłacalny (cel v2 to zwykle +4–6% brutto)
@@ -39,9 +40,11 @@ progi:
   plynnosc_cien_pln: 300000
   flagi_okno_dni: 90           # NT 10-Q / NT 10-K w tym oknie = czerwona flaga
 
-# Uniwersum. "sp500" pobiera aktualny skład z Wikipedii. GPW i Europa: listy poniżej.
+# Uniwersum. "sp500" i "sp400" pobierają aktualny skład z Wikipedii. GPW i Europa: listy poniżej.
 uniwersum:
   usa: sp500
+  usa_srednie: sp400           # S&P MidCap 400 (średnie spółki); puste = bez nich
+  usa_poza_xtb: [CDP, CNH, ELS, FR, HZN, KRG, OGE, SOLS, TXCP, TXNM]  # z S&P MidCap 400, brak w tabeli XTB z 16.09.2026
   usa_dodatkowe: []            # np. [KLAR, UPBD]
   # GPW: WIG20 + mWIG40 + sWIG80 (skład z 12.2026; tickery bez .WA). Na GPW XTB ma całe akcje,
   # więc drogie walory dostają uwagę „1 akcja kosztuje więcej niż kwota na pomysł”.
@@ -79,6 +82,66 @@ uniwersum:
     # Euro Stoxx 50 (tylko spółki spoza DAX i CAC 40)
      ADYEN.AS, AD.AS, ABI.BR, ARGX.BR, ASML.AS, BBVA.MC, SAN.MC, ENEL.MI, ENI.MI, RACE.MI,
      IBE.MC, ITX.MC, INGA.AS, ISP.MI, NDA-FI.HE, PRX.AS, UCG.MI, WKL.AS]
+  # STOXX Europe 600 bez spółek z list wyżej (skład z 24.12.2026), tylko te, które XTB ma w tabeli z 16.09.2026.
+  # Bez CPG.L, IHG.L i VSURE.ST: Yahoo podaje je w innej walucie niż XTB, więc widełki by się nie zgadzały.
+  # W próbie na historii słabsze od S&P 500 (data/proba/rynki.json); dodane decyzją Matiego 25.12.2026.
+  stoxx:
+    # strefa euro
+    [AALB.AS, ABN.AS, AGN.AS, ALLFG.AS, ARCAD.AS, ASM.AS, ASRNL.AS, BESI.AS, CSG.AS, CVC.AS,
+     DSFIR.AS, EXO.AS, HEIA.AS, HEIO.AS, IMCD.AS, KPN.AS, NN.AS, PHIA.AS, RAND.AS, SBMO.AS,
+     UMG.AS, VPK.AS, ACKB.BR, AED.BR, AGS.BR, DIE.BR, ELI.BR, GBLB.BR, KBC.BR, LOTB.BR,
+     SOF.BR, SYENS.BR, UCB.BR, UMI.BR, WDP.BR, AG1.DE, AIXA.DE, BC8.DE, DHER.DE, EVD.DE,
+     EVK.DE, FNTN.DE, FPE3.DE, FTK.DE, GBF.DE, HAG.DE, HOT.DE, KBX.DE, KGX.DE, LEG.DE,
+     LHA.DE, NDA.DE, NDX1.DE, NEM.DE, P911.DE, PUM.DE, R3NK.DE, RAA.DE, SDF.DE, TEG.DE,
+     TKA.DE, TLX.DE, TUI1.DE, ELISA.HE, FORTUM.HE, HIAB.HE, HUH1V.HE, KCR.HE, KESKOB.HE, KNEBV.HE,
+     MANTA.HE, METSO.HE, NESTE.HE, NOKIA.HE, ORNBV.HE, SAMPO.HE, STERV.HE, VALMT.HE, WRT1V.HE, BCP.LS,
+     EDP.LS, EDPR.LS, GALP.LS, JMT.LS, ACS.MC, ACX.MC, AENA.MC, AMS.MC, ANA.MC, BKT.MC,
+     CABK.MC, CLNX.MC, ELE.MC, ENG.MC, FER.MC, GRF.MC, IDR.MC, MAP.MC, MRL.MC, NTGY.MC,
+     PUIG.MC, RED.MC, REP.MC, SAB.MC, SCYR.MC, TEF.MC, UNI.MC, A2A.MI, AZM.MI, BAMI.MI,
+     BC.MI, BMED.MI, BMPS.MI, BPE.MI, BZU.MI, CPR.MI, DLG.MI, FBK.MI, G.MI, HER.MI,
+     IG.MI, IP.MI, IVG.MI, LDO.MI, MONC.MI, NEXI.MI, PIRC.MI, PRY.MI, PST.MI, REC.MI,
+     REY.MI, SPM.MI, SRG.MI, TEN.MI, TPRO.MI, TRN.MI, UNI.MI, ABVX.PA, ADP.PA, AKE.PA,
+     ALO.PA, AM.PA, AMUN.PA, AYV.PA, BIM.PA, BOL.PA, COV.PA, DIM.PA, EDEN.PA, ELIS.PA,
+     FDJU.PA, FR.PA, GET.PA, GFC.PA, GTT.PA, IPN.PA, LI.PA, NEX.PA, RUI.PA, RXL.PA,
+     SCR.PA, SOI.PA, SOP.PA, SPIE.PA, SW.PA, TE.PA, TEP.PA, VK.PA, ANDR.VI, OMV.VI,
+     RBI.VI, VER.VI, VOE.VI,
+    # Wielka Brytania (GBP; w XTB sufiks .UK)
+     AAF.L, AAL.L, ABDN.L, ABF.L, ADM.L, ANTO.L, AUTO.L, AV.L, AZN.L, BA.L,
+     BAB.L, BARC.L, BATS.L, BBOX.L, BBY.L, BGEO.L, BKG.L, BLND.L, BME.L, BNZL.L,
+     BP.L, BRBY.L, BT-A.L, BTRW.L, BWY.L, CCC.L, CCH.L, CNA.L, CRDA.L,
+     CTEC.L, CWK.L, DCC.L, DGE.L, DLN.L, DPLM.L, DRX.L, EDV.L, EMG.L, ENT.L,
+     EXPN.L, EZJ.L, FRES.L, GAW.L, GLEN.L, GSK.L, HIK.L, HILS.L, HLMA.L, HLN.L,
+     HOC.L, HSBA.L, HSX.L, HWDN.L, IAG.L, ICG.L, III.L, IMB.L, IMI.L,
+     INCH.L, INF.L, INVP.L, ITRK.L, ITV.L, JMAT.L, KGF.L, LAND.L, LGEN.L, LLOY.L,
+     LMP.L, LSEG.L, MKS.L, MNDI.L, MNG.L, MRO.L, MTO.L, NG.L, NWG.L, NXT.L,
+     PHP.L, PLUS.L, PNN.L, PRU.L, PSN.L, PSON.L, QLT.L, QQ.L, REL.L, RIO.L,
+     RKT.L, RMV.L, ROR.L, RR.L, RS1.L, RTO.L, SBRY.L, SDLF.L, SGE.L, SGRO.L,
+     SHC.L, SHEL.L, SMIN.L, SN.L, SPX.L, SRP.L, SSE.L, STAN.L, STJ.L, SVT.L,
+     TBCG.L, TSCO.L, ULVR.L, UTG.L, UU.L, VOD.L, WEIR.L, WISE.L, WPP.L, WTB.L,
+     ZEG.L,
+    # Szwajcaria (CHF, .CH)
+     ABBN.SW, ACLN.SW, ADEN.SW, ALC.SW, BAER.SW, BARN.SW, CFR.SW, GEBN.SW, GIVN.SW, HOLN.SW,
+     HUBN.SW, LONN.SW, NESN.SW, NOVN.SW, PGHN.SW, ROP.SW, SCMN.SW, SDZ.SW, SGSN.SW, SIGN.SW,
+     SIKA.SW, SLHN.SW, SOON.SW, SPSN.SW, SQN.SW, SREN.SW, STMN.SW, TEMN.SW, UBSG.SW, UHR.SW,
+     VACN.SW, VZN.SW, ZURN.SW,
+    # Szwecja (SEK, .SE)
+     ADDT-B.ST, ALFA.ST, ASSA-B.ST, ATCO-A.ST, AXFO.ST, BOL.ST, CAST.ST, EQT.ST, ERIC-B.ST, ESSITY-B.ST,
+     EVO.ST, GETI-B.ST, HEXA-B.ST, HM-B.ST, HOLM-B.ST, INDT.ST, INVE-B.ST, LAGR-B.ST, LATO-B.ST, LIFCO-B.ST,
+     LUND-B.ST, NIBE-B.ST, OCTV-SDB.ST, SAAB-B.ST, SAND.ST, SAVE.ST, SCA-B.ST, SEB-A.ST, SECT-B.ST, SECU-B.ST,
+     SHB-A.ST, SKA-B.ST, SKF-B.ST, SOBI.ST, SWEC-B.ST, SWED-A.ST, TEL2-B.ST, TELIA.ST, VOLV-B.ST, 
+    # Dania (DKK, .DK)
+     ALK-B.CO, ALSYDB.CO, CARL-B.CO, COLO-B.CO, DANSKE.CO, DEMANT.CO, DSV.CO, FLS.CO, GMAB.CO, ISS.CO,
+     JYSK.CO, MAERSK-B.CO, NKT.CO, NOVO-B.CO, NSIS-B.CO, ORSTED.CO, PNDORA.CO, RBREW.CO, ROCK-B.CO, TRYG.CO,
+     VWS.CO, ZEAL.CO,
+    # Norwegia (NOK, .NO)
+     AKER.OL, AKRBP.OL, DNB.OL, EQNR.OL, FRO.OL, GJF.OL, KOG.OL, MOWI.OL, NHY.OL, NOD.OL,
+     ORK.OL, SALM.OL, STB.OL, SUBC.OL, TEL.OL, TGS.OL, TOM.OL, VAR.OL, VEND.OL, YAR.OL]
+  # XTB nie ma praw ułamkowych na te spółki: tylko całe akcje
+  tylko_cale_akcje:
+    [ACLN.SW, ADDT-B.ST, AAF.L, BME.L, BCP.LS, CTEC.L, EQT.ST, HER.MI, HOC.L, HUBN.SW,
+     ITV.L, LUND-B.ST, LMP.L, EMG.L, MANTA.HE, MTO.L, SAVE.ST, PHP.L, QLT.L, ROR.L,
+     SCYR.MC, SBRY.L, SECT-B.ST, SRP.L, SHC.L, SWEC-B.ST, SOBI.ST, TPRO.MI, BBOX.L, UNI.MC,
+     VAR.OL, VZN.SW, APG, KNF, RIG, SGI, VNOM]
 
 # Typ D: Twoja lista obserwacyjna. cena = cena zainteresowania.
 lista_obserwacyjna: []

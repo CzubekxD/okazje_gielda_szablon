@@ -12,7 +12,8 @@ kapital:
   podatek_belki: 0.19          # 0, jeśli kupujesz na IKE/IKZE
 
 uniwersum:
-  usa_dodatkowe: []            # spółki z USA spoza S&P 500, np. [KLAR, UPBD]
+  # usa_srednie: ""            # odkomentuj, jeśli nie chcesz średnich spółek z S&P MidCap 400
+  usa_dodatkowe: []            # spółki z USA spoza S&P 500 i S&P MidCap 400, np. [KLAR, UPBD]
 
 lista_obserwacyjna: []
 #  - ticker: NVDA            # GPW z .WA (CDR.WA), Europa z sufiksem giełdy (SAP.DE)

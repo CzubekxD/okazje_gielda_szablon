@@ -40,7 +40,9 @@ def poziom(uwagi, slowo):
 
 
 def fx(waluta):
-    return 1.0 if waluta == "PLN" else usdpln
+    if waluta in ("PLN", "USD"):
+        return 1.0 if waluta == "PLN" else usdpln
+    return (latest.get("kursy_walut") or {}).get(f"{waluta}PLN") or usdpln
 
 
 # kursy SPY (ETF S&P 500) z dziennych zrzutów: data_notowania -> kurs
@@ -140,10 +142,11 @@ rok = latest["data"][:4]
 zreal_rok = sum(z["wynik_pln"] for z in zamkniete if str(z["data_sprzedazy"]).startswith(rok))
 belka = 0.19 * max(0.0, niezreal + zreal_rok)
 belka_zreal = 0.19 * max(0.0, zreal_rok)
-wynik_usd = sum(p["wynik_wal"] for p in pozycje if p["waluta"] == "USD")
-koszt_usd = sum(p["cena"] * p["sztuk"] for p in pozycje if p["waluta"] == "USD")
+# wszystko w USD: pozycje w innych walutach po dzisiejszym kursie
+wynik_usd = niezreal / usdpln
+koszt_usd = koszt / usdpln
 proc_usd = wynik_usd / koszt_usd if koszt_usd else 0.0
-wart_usd = sum(p["wartosc_wal"] for p in pozycje if p["waluta"] == "USD")
+wart_usd = wart_poz / usdpln
 razem = wart_poz + got_pln
 # kontrola świeżości: kurs starszy niż dzień zakupu albo starszy niż ostatnia sesja = nieaktualny
 from datetime import date, timedelta
@@ -186,8 +189,8 @@ def zl(x, znak=False):
     return ("−" if x < 0 else "") + s
 
 
-def usd(x, znak=False):
-    s = f"{abs(x):,.2f}".replace(",", " ").replace(".", ",") + " USD"
+def usd(x, znak=False, waluta="USD"):
+    s = f"{abs(x):,.2f}".replace(",", " ").replace(".", ",") + f" {waluta}"
     if znak:
         return ("+" if x > 0.005 else "−" if x < -0.005 else "") + s
     return ("−" if x < 0 else "") + s
@@ -238,9 +241,9 @@ def karta(p):
     elif k is not None and p["cel"] is not None and k >= p["cel"]:
         ostrz = '<p class="alert ok">Cel osiągnięty. Rozważ realizację zysku.</p>'
     return f"""<article class="pos {w}">
-<header><h3>{e(p['ticker'])}</h3><strong><span>{usd(p['wynik_wal'], True)}</span><span>{pr(p['wynik_proc'])}</span></strong></header>
+<header><h3>{e(p['ticker'])}</h3><strong><span>{usd(p['wynik_wal'], True, e(p['waluta']))}</span><span>{pr(p['wynik_proc'])}</span></strong></header>
 <p class="meta">Kurs {c(k)} {e(p['waluta'])} z {e(p['data_kursu'] or 'brak danych')}{z1}<br>
-Kupione {e(p['data'])} po {c(p['cena'])} {e(p['waluta'])} · {szt} szt. · wartość {usd(p['wartosc_wal'])} ({zl(p['wartosc_pln'])}) · wynik {zl(p['wynik_pln'], True)}{etf}</p>
+Kupione {e(p['data'])} po {c(p['cena'])} {e(p['waluta'])} · {szt} szt. · wartość {usd(p['wartosc_wal'], waluta=e(p['waluta']))} ({zl(p['wartosc_pln'])}) · wynik {zl(p['wynik_pln'], True)}{etf}</p>
 {pasek(p)}{ostrz}</article>"""
 
 
