@@ -107,8 +107,10 @@ def _pobierz_paczki(lista: list[str], bledy: list[str], **parametry) -> dict:
 
 
 def pobierz(tickery: list[tuple[str, str]], okres: str = "13mo",
-            teraz: datetime | None = None) -> tuple[dict, list[str]]:
+            teraz: datetime | None = None, podsumowanie=podsumuj) -> tuple[dict, list[str]]:
     """Zwraca ({(ticker, rynek): podsumowanie}, [błędy]). tickery = [(ticker, rynek)].
+
+    podsumowanie: funkcja licząca wynik jednego waloru z jego notowań (DataFrame).
 
     Bierze tylko zamknięte sesje (świeca trwającej sesji jest odcinana). Gdy ostatnia zamknięta
     sesja nie przyszła, pobiera te walory drugi raz innym zapytaniem (start/end zamiast period).
@@ -140,7 +142,7 @@ def pobierz(tickery: list[tuple[str, str]], okres: str = "13mo",
             bledy.append(f"{sym}: za mało notowań ({len(df)})")
             continue
         try:
-            wyniki[symbole[sym]] = podsumuj(df)
+            wyniki[symbole[sym]] = podsumowanie(df)
         except Exception as e:  # noqa: BLE001
             bledy.append(f"{sym}: {e}")
     return wyniki, bledy

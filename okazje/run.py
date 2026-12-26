@@ -10,7 +10,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import ceny, konfig, kontekst, rotacja, sesje, wezwania
+from . import ceny, inne_aktywa, konfig, kontekst, rotacja, sesje, wezwania
 from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki, radar, w_cieniu_plynnosci,
                       sygnal_insiderzy, sygnal_lista, sygnal_przecena, tapniecie_rynku, ustal_poziom,
                       wielkosc_pozycji)
@@ -245,6 +245,14 @@ def main(dzis: date | None = None) -> dict:
             except (KeyError, ValueError) as e:
                 bledy.append(f"wezwanie {w.get('ticker')}: {e}")
 
+    # Złoto i Bitcoin: sam trend, bez sygnału. Dodatek, więc jego błąd nie może zablokować raportu.
+    try:
+        inne, b = inne_aktywa.pobierz()
+        bledy += b
+    except Exception as e:  # noqa: BLE001
+        inne = []
+        bledy.append(f"inne aktywa: {e}")
+
     wynik = {
         "data": dzis.isoformat(),
         "wersja_regul": WERSJA_REGUL,
@@ -254,6 +262,7 @@ def main(dzis: date | None = None) -> dict:
         "kursy_walut": {f"{w}PLN": round(v, 4) for w, v in kursy.items() if w != "PLN"},
         "aktualnosc": aktualnosc,
         "tapniecie_rynku": tapniecie_rynku(rynek.get(("SPY", "USA")), rynek.get(("^VIX", "USA")), progi),
+        "inne_aktywa": inne,
         "odrzucone_przeceny": odrzucone,
         "radar": radar(kandydaci.values(), progi),
         "cien_plynnosci": [asdict(k) for k in cien_plynnosci],
