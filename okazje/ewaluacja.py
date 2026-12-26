@@ -37,6 +37,7 @@ OKNO_GLOWNE = 20
 PRZERWA = 20             # tyle raportów bez waloru, żeby jego powrót był nowym sygnałem
 MIN_SYGNALOW = 30        # przed tym progiem liczby to szum, nie werdykt
 OD_PROBY_PLYNNOSCI = "2026-12-21"  # próba A/B progu płynności GPW (1 mln zł vs 300 tys.–1 mln zł)
+PROG_ZYSKU_DO_RYZYKA = 0.35  # próba w cieniu (25.12.2026): cel / odległość do wyjścia; nie wpływa na raport
 OD_NOWYCH_RYNKOW = "2026-12-26"    # S&P MidCap 400 i STOXX 600 w raporcie; przeceny liczone osobno wg grupy
 KWOTA_PLN = 50.0         # hipotetyczna kwota na każdy sygnał w portfelu systemu
 WIDELKI_SESJI = 60
@@ -122,6 +123,16 @@ def _przewaga(a, b) -> float | None:
     return None if a is None or b is None else a - b
 
 
+def zysk_do_ryzyka(widelki: dict | None) -> float | None:
+    """Odległość do celu podzielona przez odległość do wyjścia, obie od środka strefy zakupu z raportu."""
+    w = widelki or {}
+    if any(w.get(k) is None for k in ("strefa_od", "strefa_do", "cel", "wyjscie_ze_strata")):
+        return None
+    wejscie = (w["strefa_od"] + w["strefa_do"]) / 2
+    ryzyko = wejscie - w["wyjscie_ze_strata"]
+    return (w["cel"] - wejscie) / ryzyko if ryzyko > 0 else None
+
+
 # --- ocena jednego sygnału --------------------------------------------------------------------
 
 def oce_sygnal(s: dict, cena: pd.DataFrame | None, bench: pd.DataFrame) -> dict:
@@ -129,6 +140,7 @@ def oce_sygnal(s: dict, cena: pd.DataFrame | None, bench: pd.DataFrame) -> dict:
     w = {k: s[k] for k in ("ticker", "rynek", "waluta", "data", "poziom", "typy")}
     w["grupa"] = s.get("grupa", "")
     w["wersja_regul"] = s.get("wersja_regul", "v1")
+    w["zysk_do_ryzyka"] = zysk_do_ryzyka(s.get("widelki"))
     w.update(status="czeka", data_wejscia=None, cena_wejscia=None,
              okna={str(n): None for n in OKNA}, widelki={"wynik": "w_toku"}, strefa_trafiona=None)
     if cena is None or cena.empty:
@@ -247,6 +259,22 @@ def proba_plynnosci(wyniki_glowne: list[dict], wyniki_cienia: list[dict], od: st
     a = [w for w in wyniki_glowne if w["rynek"] == "GPW" and w["data"] >= od and "C" in (w.get("typy") or [])]
     return {"od": od, "A_prog_1mln": _grupa_plynnosci(a), "B_300tys_1mln": _grupa_plynnosci(wyniki_cienia),
             "uwaga": "zwroty przed kosztami; szacowany spread A ok. 0,8%, B ok. 2%"}
+
+
+def proba_zysku_do_ryzyka(wyniki: list[dict], prog: float = PROG_ZYSKU_DO_RYZYKA) -> dict:
+    """KUP z przecen v2 podzielone progiem zysku do ryzyka: co by zostało w raporcie, a co odpadło.
+
+    Obie grupy mają te same wyjścia (wariant „nowa”), więc różnicę robi tylko wybór sygnałów.
+    """
+    kup = [w for w in wyniki if w.get("wersja_regul") == "v2" and w["poziom"] == "kup"
+           and "C" in (w.get("typy") or []) and w.get("zysk_do_ryzyka") is not None]
+
+    def grupa(ws: list[dict]) -> dict:
+        return {"sygnalow": len(ws), "tickery": [w["ticker"] for w in ws], **podsumuj_warianty(ws)["nowa"]}
+
+    return {"prog": prog, "zostaje": grupa([w for w in kup if w["zysk_do_ryzyka"] >= prog]),
+            "odpada": grupa([w for w in kup if w["zysk_do_ryzyka"] < prog]),
+            "uwaga": "tylko do porównania, raport nie stosuje progu; zwroty przed kosztami"}
 
 
 def przeceny_wg_grupy(wyniki: list[dict], od: str = OD_NOWYCH_RYNKOW) -> dict:
@@ -504,6 +532,7 @@ def main(teraz: datetime | None = None) -> dict:
         "tapniecia": ocen_tapniecia(tapniecia_z_raportow([r for r in raporty if r.get("data", "") >= OD]),
                                     spy, wplaty),
         "proba_plynnosci": proba_plynnosci(wyniki, wyniki_cienia),
+        "proba_zysku_do_ryzyka": proba_zysku_do_ryzyka(wyniki),
         "przeceny_wg_grupy": przeceny_wg_grupy(wyniki),
         "bledy": bledy,
     })

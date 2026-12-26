@@ -267,3 +267,27 @@ def test_proba_plynnosci_rozdziela_grupy():
     assert p["A_prog_1mln"]["sygnalow"] == 1 and p["B_300tys_1mln"]["sygnalow"] == 1
     assert abs(p["A_prog_1mln"]["okno_5"]["sredni_zwrot"] - 0.03) < 1e-9
     assert p["B_300tys_1mln"]["okno_20"]["ocenionych"] == 0
+
+
+def test_zysk_do_ryzyka_od_srodka_strefy():
+    from okazje.ewaluacja import zysk_do_ryzyka
+    lyb = {"strefa_od": 46.33, "strefa_do": 47.13, "wyjscie_ze_strata": 39.72, "cel": 49.09}
+    assert abs(zysk_do_ryzyka(lyb) - 0.3364) < 1e-3
+    assert zysk_do_ryzyka({}) is None
+    assert zysk_do_ryzyka({**lyb, "wyjscie_ze_strata": 50.0}) is None
+
+
+def test_proba_zysku_do_ryzyka_dzieli_kup_z_przecen_v2():
+    from okazje.ewaluacja import proba_zysku_do_ryzyka
+
+    def w(t, rr, przewaga=None, poziom="kup", wersja="v2", typy=("C",)):
+        nowa = {"wyjscie": "w_toku"} if przewaga is None else {"wyjscie": "cel", "zwrot": 0.05, "przewaga": przewaga}
+        return {"ticker": t, "poziom": poziom, "typy": list(typy), "wersja_regul": wersja,
+                "zysk_do_ryzyka": rr, "warianty": {"nowa": nowa}}
+    p = proba_zysku_do_ryzyka([w("A", 0.35, 0.02), w("B", 0.40), w("C", 0.34, -0.03), w("D", None),
+                              w("E", 0.5, poziom="obserwuj_ryzyko"), w("F", 0.5, wersja="v1"),
+                              w("G", 0.5, typy=("B",))])
+    assert p["zostaje"]["tickery"] == ["A", "B"] and p["odpada"]["tickery"] == ["C"]
+    assert p["zostaje"]["zamknietych"] == 1 and p["zostaje"]["w_toku"] == 1
+    assert abs(p["zostaje"]["srednia_przewaga"] - 0.02) < 1e-9
+    assert abs(p["odpada"]["srednia_przewaga"] + 0.03) < 1e-9
