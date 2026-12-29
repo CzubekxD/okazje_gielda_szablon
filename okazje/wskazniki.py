@@ -67,3 +67,14 @@ def podsumuj(df: pd.DataFrame) -> dict:
         "obrot_20s": round(sredni_obrot(df), 0),
         "sesji_zamrozonych": sesji_zamrozonych(df),
     }
+
+
+def podsumuj_indeks(df: pd.DataFrame, sesji: int = 3) -> dict:
+    """Jak podsumuj, plus zmiany z ostatnich sesji (od najnowszej), do wykrywania tąpnięć sesyjnych."""
+    close = df.dropna(subset=["Close"])["Close"]
+    zmiany = close.pct_change()
+    ostatnie = [{"data": str(close.index[-i].date()),
+                 "zmiana": round(float(zmiany.iloc[-i]), 4),
+                 "od_tego_czasu": round(float(close.iloc[-1] / close.iloc[-i] - 1), 4)}
+                for i in range(1, min(sesji, len(close) - 1) + 1)]
+    return {**podsumuj(df), "ostatnie_sesje": ostatnie}

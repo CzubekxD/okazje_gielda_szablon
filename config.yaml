@@ -30,6 +30,7 @@ progi:
   dlug_netto_ebitda_max: 4     # strata netto i dług netto powyżej tylu EBITDA = czerwona flaga
   tapniecie_od_szczytu: -0.10  # notka „tąpnięcie rynku”: S&P 500 tyle pod szczytem z 52 tyg.
   tapniecie_vix: 25            # albo VIX powyżej tego poziomu
+  tapniecie_sesja: -0.03       # ostrzeżenie „tąpnięcie sesyjne”: S&P 500, WIG20 albo STOXX 600 spadł tyle w jedną sesję
   insider_spadek_od_szczytu: -0.20  # typ B: zakup po spadku >= 20% od szczytu 52 tyg.
   insider_okno_dni: 30
   plynnosc_min_usd: 1000000    # średni obrót dzienny (20 sesji)

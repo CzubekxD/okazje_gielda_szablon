@@ -266,6 +266,28 @@ def tapniecie_rynku(spy: dict, vix: dict, progi: dict) -> dict:
     return {"aktywne": bool(powody), "powody": powody, "spy_od_szczytu_52t": od_szczytu, "vix": poziom_vix}
 
 
+def tapniecia_sesyjne(indeksy: dict[str, dict | None], oczekiwane: dict[str, str | None], progi: dict) -> dict:
+    """Ostrzeżenie „tąpnięcie sesyjne”: indeks spadł o co najmniej 3% w jedną sesję. Informacja, nie sygnał kupna.
+
+    indeksy: {nazwa: fakty z podsumuj_indeks albo None}; oczekiwane: {nazwa: data ostatniej zamkniętej sesji}.
+    Sprawdza kilka ostatnich sesji, a nie tylko ostatnią: Yahoo bywa spóźnione o dzień i wtedy sesja z tąpnięciem
+    trafia do danych już jako przedostatnia. Indeks bez ostatniej sesji jest wypisany osobno, bo brak ostrzeżenia
+    znaczy wtedy „nie wiadomo”, a nie „spokój”.
+    """
+    prog = progi.get("tapniecie_sesja", -0.03)
+    lista, bez_sesji = [], []
+    for nazwa, f in indeksy.items():
+        if not f:
+            bez_sesji.append(f"{nazwa} (brak notowań)")
+            continue
+        if f["data_notowania"] < (oczekiwane.get(nazwa) or ""):
+            bez_sesji.append(f"{nazwa} (ostatnia sesja w danych: {f['data_notowania']})")
+        lista += [{"indeks": nazwa, **s, "sesji_temu": i}
+                  for i, s in enumerate(f.get("ostatnie_sesje") or []) if s["zmiana"] <= prog]
+    lista.sort(key=lambda x: (x["data"], -x["zmiana"]), reverse=True)
+    return {"prog": prog, "lista": lista, "bez_ostatniej_sesji": bez_sesji}
+
+
 def szacowany_spread(obrot: float, rynek: str) -> float:
     """Koszt wejścia i wyjścia (połowa spreadu x 2) szacowany z płynności. Przybliżenie."""
     if rynek != "GPW":

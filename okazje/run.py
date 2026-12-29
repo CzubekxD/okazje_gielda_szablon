@@ -12,14 +12,17 @@ from pathlib import Path
 
 from . import ceny, inne_aktywa, konfig, kontekst, rotacja, sesje, wezwania
 from .sygnaly import (POZIOMY, WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki, radar, w_cieniu_plynnosci,
-                      sygnal_insiderzy, sygnal_lista, sygnal_przecena, tapniecie_rynku, ustal_poziom,
-                      wielkosc_pozycji)
+                      sygnal_insiderzy, sygnal_lista, sygnal_przecena, tapniecia_sesyjne, tapniecie_rynku,
+                      ustal_poziom, wielkosc_pozycji)
+from .wskazniki import podsumuj_indeks
 
 log = logging.getLogger("okazje")
 KATALOG = Path(__file__).resolve().parent.parent
 # Indeks rynku do „spadku ponad rynek” (typ C): klucz w data/latest.json -> rynek.
 # GPW: ETF Beta WIG20TR (Yahoo nie podaje samego WIG20), Europa: Euro Stoxx 50.
 INDEKS_RYNKU = {"USA": ("SPY", "USA"), "GPW": ("ETFBW20TR", "GPW"), "EU": ("^STOXX50E", "EU")}
+# Indeksy do ostrzeżenia o tąpnięciu w jedną sesję: nazwa w raporcie -> (ticker, rynek).
+INDEKSY_TAPNIEC = {"S&P 500": ("SPY", "USA"), "WIG20": ("ETFBW20TR", "GPW"), "STOXX 600": ("^STOXX", "EU")}
 
 
 def zbuduj_uniwersum(cfg: dict, bledy: list[str]) -> list[tuple[str, str]]:
@@ -92,13 +95,18 @@ def main(dzis: date | None = None) -> dict:
             kursy[waluta] = zapas
             bledy.append(f"{waluta}PLN: {e} (przyjęto {zapas})")
     usdpln = kursy["USD"]
-    rynek, b = ceny.pobierz([("^VIX", "USA")] + list(INDEKS_RYNKU.values()), okres="13mo")
+    indeksy = dict.fromkeys([("^VIX", "USA"), *INDEKS_RYNKU.values(), *INDEKSY_TAPNIEC.values()])
+    rynek, b = ceny.pobierz(list(indeksy), okres="13mo", podsumowanie=podsumuj_indeks)
     bledy += b
     aktualnosc = sesje.ocen_aktualnosc({**podsum, **rynek})
     if not aktualnosc["dane_aktualne"]:
         bledy.insert(0, f"NIEAKTUALNE KURSY: {aktualnosc['nieaktualne']} walorów bez sesji "
                         f"{aktualnosc['oczekiwana_sesja']} (np. {', '.join(aktualnosc['przyklady'][:3])}); "
                         "sygnały i widełki liczone ze starszych cen, chyba że to święto giełdowe")
+
+    tapniecia = tapniecia_sesyjne({n: rynek.get(k) for n, k in INDEKSY_TAPNIEC.items()},
+                                  {n: aktualnosc["oczekiwana_sesja"].get(r) for n, (_, r) in INDEKSY_TAPNIEC.items()}, progi)
+    log.info("Tąpnięcia sesyjne: %s", tapniecia)
 
     # Walory, których Yahoo nie aktualizuje (zerowy wolumen i stały kurs): błąd danych, nie brak płynności
     zamrozone = sorted(f"{t} ({r}, kurs {f['kurs']} od {f['sesji_zamrozonych']} sesji)"
@@ -262,6 +270,7 @@ def main(dzis: date | None = None) -> dict:
         "kursy_walut": {f"{w}PLN": round(v, 4) for w, v in kursy.items() if w != "PLN"},
         "aktualnosc": aktualnosc,
         "tapniecie_rynku": tapniecie_rynku(rynek.get(("SPY", "USA")), rynek.get(("^VIX", "USA")), progi),
+        "tapniecia_sesyjne": tapniecia,
         "inne_aktywa": inne,
         "odrzucone_przeceny": odrzucone,
         "radar": radar(kandydaci.values(), progi),

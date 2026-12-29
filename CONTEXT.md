@@ -27,6 +27,14 @@ _Unikaj_: filtr newsów, klasyfikacja przyczyny
 **Informacja insiderska**:
 Typ B pokazywany tylko jako informacja (kto kupił i po jakiej cenie), nigdy z poziomem kup.
 
+**Tąpnięcie rynku**:
+Stan: S&P 500 co najmniej 10% pod szczytem z 52 tygodni albo VIX powyżej 25; notka o możliwym dokupieniu ETF-u, oceniana w ewaluacji.
+_Unikaj_: krach, korekta
+
+**Tąpnięcie sesyjne**:
+Zdarzenie: S&P 500, WIG20 albo STOXX 600 spadł o co najmniej 3% w jedną sesję (od zamknięcia do zamknięcia); samo ostrzeżenie, nie sygnał kupna.
+_Unikaj_: tąpnięcie rynku (gdy chodzi o jedną sesję)
+
 **Widełki**:
 Strefa zakupu, poziom wyjścia i cel podane w raporcie dla kandydata.
 _Unikaj_: stop, TP, zakres

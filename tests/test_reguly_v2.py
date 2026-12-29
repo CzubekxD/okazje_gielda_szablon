@@ -1,10 +1,12 @@
 """Reguły v2 (grilling 16–17.12.2026): spadek ponad rynek, bramka wiadomości, flagi noży,
 widełki C ze stopem awaryjnym, B tylko informacyjnie, tąpnięcie rynku, wersja reguł."""
+import pandas as pd
 import pytest
 
 from okazje import konfig
 from okazje.sygnaly import (WERSJA_REGUL, Kandydat, bramka_wiadomosci, flagi_nozy, plynny, policz_widelki,
-                            sygnal_insiderzy, sygnal_przecena, tapniecie_rynku, ustal_poziom)
+                            sygnal_insiderzy, sygnal_przecena, tapniecia_sesyjne, tapniecie_rynku, ustal_poziom)
+from okazje.wskazniki import podsumuj_indeks
 
 PROGI = {"przecena_1_sesja": -0.10, "przecena_20_sesji": -0.20, "cena_min_usd": 5,
          "dlug_netto_ebitda_max": 4, "insider_min_usd": 100000, "insider_okno_dni": 30,
@@ -175,6 +177,34 @@ def test_tapniecie_rynku():
     assert t["aktywne"] and "pod szczytem" in t["powody"][0]
     assert tapniecie_rynku({"od_szczytu_52t": -0.02}, {"kurs": 31}, PROGI)["aktywne"]
     assert not tapniecie_rynku(None, None, PROGI)["aktywne"]
+
+
+def _indeks(*zamkniecia, koniec="2026-12-28"):
+    kursy = [100.0] * 30 + list(zamkniecia)
+    dni = pd.bdate_range(end=koniec, periods=len(kursy))
+    return podsumuj_indeks(pd.DataFrame({"High": kursy, "Low": kursy, "Close": kursy, "Volume": 1}, index=dni))
+
+
+def test_tapniecie_sesyjne_od_progu():
+    t = tapniecia_sesyjne({"S&P 500": _indeks(97.0), "WIG20": _indeks(97.1)}, {}, PROGI)
+    assert t["lista"] == [{"indeks": "S&P 500", "data": "2026-12-28", "zmiana": -0.03, "od_tego_czasu": 0.0, "sesji_temu": 0}]
+
+
+def test_tapniecie_sesyjne_widoczne_gdy_dane_przyszly_dzien_pozniej():
+    t = tapniecia_sesyjne({"S&P 500": _indeks(95.0, 96.9)}, {"S&P 500": "2026-12-28"}, PROGI)["lista"]
+    assert [(x["data"], x["sesji_temu"], x["od_tego_czasu"]) for x in t] == [("2026-12-25", 1, 0.02)]
+    assert tapniecia_sesyjne({"S&P 500": _indeks(95.0, 95.0, 95.0, 95.0)}, {}, PROGI)["lista"] == []
+
+
+def test_powolny_spadek_to_nie_tapniecie_sesyjne():
+    assert tapniecia_sesyjne({"S&P 500": _indeks(98.0, 96.0, 94.1)}, {}, PROGI)["lista"] == []
+
+
+def test_tapniecie_sesyjne_mowi_o_brakujacej_sesji():
+    t = tapniecia_sesyjne({"S&P 500": _indeks(100.0, koniec="2026-12-25"), "STOXX 600": None, "WIG20": _indeks(100.0)},
+                          {"S&P 500": "2026-12-28", "STOXX 600": "2026-12-28", "WIG20": "2026-12-28"}, PROGI)
+    assert t["lista"] == [] and len(t["bez_ostatniej_sesji"]) == 2
+    assert "S&P 500" in t["bez_ostatniej_sesji"][0] and "STOXX 600" in t["bez_ostatniej_sesji"][1]
 
 
 def test_kandydat_ma_wersje_regul():
