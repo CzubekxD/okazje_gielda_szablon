@@ -20,7 +20,7 @@ dane zbiera darmowe GitHub Actions, a raport pisze Twój LLM (np. Claude) w zapl
 4. **Dziennik**: `data/dziennik.csv` (transakcje), rozliczenie co tydzień.
 5. **Ewaluacja**, w tym samym przebiegu Actions: `python -m okazje.ewaluacja` porównuje każdy sygnał
    (także niekupiony) i każdy Twój zakup z SPY i zapisuje `data/ewaluacja.json`; potem
-   `dashboard/generuj.py` odświeża dashboard portfela i jego historię w `data/portfel/`.
+   `dashboard/generuj.py` odświeża dashboard portfela i jego historię w `data/portfel/` (wygląd, filtry i wykresy są w `dashboard/szablon.html`).
    Pojęcia: `CONTEXT.md`, zasady: `docs/adr/`.
 
 Liczby liczy kod. AI wyjaśnia i ocenia przyczyny, ale nie zmienia liczb.

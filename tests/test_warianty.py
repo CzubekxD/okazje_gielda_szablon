@@ -146,20 +146,6 @@ def test_tapniecie_bez_kolejnej_wplaty_w_toku():
     assert w["status"] == "w_toku" and w["przewaga"] == pytest.approx(455 / 450 - 1)
 
 
-def test_zakladka_pokazuje_warianty_i_tapniecia():
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dashboard"))
-    import zakladka_ewaluacji as z
-    ew = {"od": "2026-12-15", "okna": [5, 20, 60], "okno_glowne": 20, "sygnaly": [],
-          "podsumowanie": {"ocenionych_20": 0, "min_sygnalow": 30, "wg_poziomu": {}, "widelki": {},
-                           "wg_wersji": {"v2": {"sygnalow": 4, "srednia_przewaga": 0.01}},
-                           "warianty": podsumuj_warianty([{"warianty": {"nowa": {"wyjscie": "cel", "zwrot": 0.05, "przewaga": 0.04}}}])},
-          "tapniecia": [{"data": "2026-03-02", "powody": ["VIX 31"], "status": "w_toku", "przewaga": 0.03}]}
-    h = z.zakladka(ew)
-    assert "Test A/B" in h and "Nowa reguła" in h and "Tąpnięcia rynku" in h and "VIX 31" in h
-
-
 def test_wynik_ewaluacji_z_liczbami_numpy_da_sie_zapisac():
     import json
 

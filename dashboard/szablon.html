@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mój portfel</title>
+<meta name="claude:search" content="Interaktywny dashboard małego portfela akcji w ciemnym motywie: wynik całości kontra ETF S&amp;P 500, wykres z wyborem okresu, otwarte i zamknięte pozycje z paskiem między wyjściem a celem, gotówka i podatek. Druga zakładka ocenia sygnały systemu z filtrami rynku, poziomu i typu. Odświeżany raz dziennie.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Jeden ciemny motyw. Akcent (niebieski) = system i Ty, szary = ETF, zieleń i czerwień tylko dla zysku i straty. */
+:root{color-scheme:dark;--bg:#0f1013;--card:#17191e;--card2:#1e2127;--line:#2a2d35;--ink:#f2f3f5;--mut:#a3a8b3;--acc:#4b93ff;--etf:#9a9fab;--up:#3ecf8e;--dn:#ff7a70;--warn:#f2b84b}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,dl,dd{margin:0}h1{font-size:20px;font-weight:600}h2{font-size:18px;font-weight:600;line-height:1.3}h3{font-size:20px;font-weight:600}
+.wrap{max-width:1160px;margin:0 auto;padding:24px 16px 56px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+.top p,.note,.mut{color:var(--mut);font-size:14px}.note{max-width:75ch}h2+.note{margin-top:4px}.note+.scroll{margin-top:10px}
+.seg{display:inline-flex;flex-wrap:wrap;background:var(--card);border-radius:12px;padding:4px;gap:2px}
+button,select,input{font:500 15px Geist,system-ui,sans-serif;color:var(--ink)}
+.seg button{min-height:40px;padding:0 14px;border:0;border-radius:9px;background:none;color:var(--mut);cursor:pointer;transition:background .15s,color .15s}
+.seg button:hover{color:var(--ink);background:var(--card2)}
+.seg button[aria-pressed=true],.seg button[aria-selected=true]{background:#30343e;color:var(--ink)}
+.card .seg{background:var(--bg)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.view{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.card{background:var(--card);border-radius:16px;padding:22px;box-shadow:0 8px 28px #0005}
+.head{display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:center;margin-bottom:14px}
+.hero{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px}
+.hero .big{font-size:clamp(44px,8vw,60px);font-weight:600;line-height:1.05;letter-spacing:-.02em;margin:6px 0}
+.hero .sub{font-size:18px;font-weight:500}.hero .note{margin-top:14px}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.tile{background:var(--card);border-radius:16px;padding:18px 20px;box-shadow:0 8px 28px #0005}
+.tile dt{color:var(--mut);font-size:14px}.tile dd{font-size:25px;font-weight:600;line-height:1.25;margin-top:4px}.tile small{display:block;color:var(--mut);font-size:14px;margin-top:4px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.alert{background:#33270f;color:#ffdf9e;border-radius:12px;padding:14px 16px;font-weight:500}
+.poz{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.pos{background:var(--card);border-radius:16px;padding:20px;box-shadow:0 8px 28px #0005;transition:background .15s,transform .15s}
+.pos:hover{background:var(--card2);transform:translateY(-2px)}
+.pos header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px}.pos header b{font-size:20px;font-weight:600}
+.track{position:relative;height:6px;border-radius:3px;background:#363a45;margin:26px 8px 12px}
+.track i{position:absolute;top:50%;transform:translate(-50%,-50%)}
+.track .buy{width:3px;height:16px;border-radius:2px;background:var(--etf)}
+.track .now{width:16px;height:16px;border-radius:50%;background:var(--acc);border:2px solid var(--card)}
+.ends{display:flex;justify-content:space-between;gap:8px;font-size:14px}.ends span:last-child{text-align:right}.ends em{display:block;font-style:normal;color:var(--mut)}
+.pos details{margin-top:14px}summary{cursor:pointer;color:var(--mut);font-size:14px;min-height:32px;display:flex;align-items:center;gap:6px}summary::before{content:"+";width:12px}details[open]>summary::before{content:"−"}summary:hover{color:var(--ink)}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;font-size:14px}.kv dt{color:var(--mut)}.kv dd{text-align:right;font-variant-numeric:tabular-nums}
+.pos .flag{margin-top:12px;font-weight:500;color:var(--warn)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mut)}.legend i{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:7px}.legend i.box{height:10px;width:10px;border:0;border-radius:3px}
+.chart{position:relative}.chart svg{display:block;width:100%;height:250px;overflow:visible}
+svg text{fill:var(--mut);font:13px Geist,system-ui,sans-serif}svg .lab{fill:var(--ink);font-weight:600}
+.tip{position:absolute;top:0;left:0;pointer-events:none;background:#2a2e37;border-radius:10px;padding:10px 12px;font-size:14px;box-shadow:0 8px 24px #0008;white-space:nowrap;z-index:5}
+.tip div{color:var(--mut)}.tip strong{color:var(--ink);font-weight:600}.tip i{display:inline-block;width:14px;border-top:2px solid;vertical-align:middle;margin-right:7px}
+/* słupki poziome od zera */
+.bars{display:grid;gap:4px}
+.row{display:grid;grid-template-columns:92px minmax(0,1fr) 74px;gap:10px;align-items:center;padding:5px 6px;border-radius:8px;font-size:14px;transition:background .15s}
+.row:hover,.row:focus-visible{background:var(--card2)}.row b{font-weight:500}.row>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.plot{position:relative;height:16px}.plot.dwa{height:22px}.plot::before{content:"";position:absolute;left:var(--z);top:-5px;bottom:-5px;width:1px;background:#454a56}
+.plot i{position:absolute;height:12px;top:2px;background:var(--acc)}.plot.dwa i{height:9px;top:1px}.plot.dwa i+i{top:12px;background:var(--etf)}
+.plot i.p{border-radius:0 4px 4px 0}.plot i.m{border-radius:4px 0 0 4px}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end}.filters label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+select,input{height:44px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px}select:hover,input:hover{border-color:#454a56}input{width:150px}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:none;cursor:pointer}.btn:hover{background:var(--card2)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th{color:var(--mut);font-weight:500}td,th{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--line);white-space:nowrap}.n{text-align:right}tbody tr:hover td{background:var(--card2)}td:first-child{font-weight:600}
+th button{border:0;background:none;color:inherit;padding:0;font-size:14px;cursor:pointer;min-height:28px}th button:hover{color:var(--ink)}
+.wide td{white-space:normal}
+.empty{color:var(--mut);padding:18px 0}
+@media(max-width:900px){.hero,.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.wrap{padding-top:16px;gap:16px}.card{padding:18px 16px}.tile{padding:14px}.tile dd{font-size:21px}.filters label{flex:1 1 40%}select,input{width:100%}td:first-child,th:first-child{position:sticky;left:0;background:var(--card)}.wide td:first-child{white-space:nowrap}.row{grid-template-columns:78px minmax(0,1fr) 70px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.pos:hover{transform:none}}
+</style></head><body>
+<div class="wrap">
+<header class="top"><div><h1>Mój portfel</h1><p id="stan"></p></div>
+<div class="seg" role="tablist" aria-label="Widok"><button role="tab" id="t-portfel" aria-controls="portfel" aria-selected="true">Portfel</button><button role="tab" id="t-sygnaly" aria-controls="sygnaly" aria-selected="false">System vs ETF</button></div></header>
+<p class="alert" id="stare" hidden></p>
+
+<main class="view" id="portfel" role="tabpanel" aria-labelledby="t-portfel">
+<section class="card hero"><div><p class="mut">Wynik całego portfela</p><p class="big" id="big"></p><p class="sub" id="sub"></p><p class="note" id="opis"></p></div>
+<div><div class="head"><div class="seg" id="seria" role="group" aria-label="Co porównać z ETF"><button data-v="historia">Cały kapitał</button><button data-v="zakupy">Same zakupy</button></div>
+<div class="seg" id="okres" role="group" aria-label="Okres"><button data-v="7">7 dni</button><button data-v="30">30 dni</button><button data-v="0">Całość</button></div></div>
+<div id="w-glowny"></div></div></section>
+<dl class="tiles" id="kafle"></dl>
+<div class="head" style="margin:12px 0 -4px"><h2>Pozycje</h2><div class="seg" id="ktore" role="group" aria-label="Które pozycje"><button data-v="wszystkie">Wszystkie</button><button data-v="otwarte">Otwarte</button><button data-v="zamkniete">Zamknięte</button></div></div>
+<section class="card"><div class="head"><h2>Każda pozycja kontra ETF w tym samym czasie</h2><div class="legend"><span><i class="box" style="background:var(--acc)"></i>Pozycja</span><span><i class="box" style="background:var(--etf)"></i>ETF S&amp;P 500</span></div></div><div id="w-pozycje"></div></section>
+<div class="poz" id="karty"></div>
+<section class="card" id="zam"><h2>Zamknięte pozycje</h2><div class="scroll" id="zam-t"></div></section>
+<div class="two"><section class="card"><h2 style="margin-bottom:12px">Gotówka i kapitał</h2><dl class="kv" id="kapital"></dl></section>
+<section class="card"><h2 style="margin-bottom:12px">Podatek Belki (szacunek)</h2><dl class="kv" id="podatek"></dl><p class="note" style="margin-top:12px">19% od łącznego zysku w tym roku, straty pomniejszają podstawę. Rozliczasz go w PIT-38 na podstawie PIT-8C z XTB.</p></section></div>
+<details><summary>Jak to jest liczone</summary><p class="note">Kursy zamknięcia, raz dziennie, więc w trakcie sesji wynik różni się od XTB. Bez prowizji i przewalutowania 0,5%. Do portfela wchodzi tylko potwierdzony zakup z dziennika. ETF: cały kapitał systemu, razem z wolną gotówką, idzie w SPY w dniu wpłaty, a każda kolejna wpłata w swoim dniu. SPY wypłaca dywidendy, więc ETF akumulujący byłby o ok. 1% rocznie lepszy. Kwoty w innych walutach przeliczone po dzisiejszym kursie.</p></details>
+</main>
+
+<main class="view" id="sygnaly" role="tabpanel" aria-labelledby="t-sygnaly" hidden>
+<p class="alert" id="baner"></p>
+<div class="filters" id="filtry"><label>Rynek<select id="f-rynek"></select></label><label>Poziom<select id="f-poziom"></select></label><label>Sygnał<select id="f-typ"></select></label><label>Okno oceny<select id="f-okno"></select></label><label>Spółka<input id="f-szukaj" type="search" placeholder="np. COIN" autocomplete="off"></label><button class="btn" id="f-reset">Wyczyść</button></div>
+<dl class="tiles" id="s-kafle"></dl>
+<div class="two"><section class="card"><div class="head"><h2>Przewaga nad ETF według poziomu</h2></div><div id="w-poziomy"></div><p class="note" style="margin-top:12px">Średnia w punktach procentowych. Na plusie: lepiej niż SPY.</p></section>
+<section class="card"><div class="head"><h2>Co padło pierwsze po sygnale</h2></div><div id="w-widelki"></div><p class="note" style="margin-top:12px">Cel, wyjście albo nic w 60 sesjach. Liczba sygnałów.</p></section></div>
+<section class="card"><div class="head"><h2>Sygnały</h2><p class="mut" id="ile"></p></div><div class="scroll" id="s-tab"></div><button class="btn" id="wiecej" style="margin-top:14px">Pokaż więcej</button></section>
+<div style="margin-top:12px"><h2>Cały test, bez filtrów</h2></div>
+<section class="card"><div class="head"><h2>Gdyby kupić każdy sygnał</h2></div><p class="note" id="test-opis" style="margin-bottom:12px"></p><div id="w-test"></div></section>
+<section class="card"><h2>Trzy warianty reguł</h2><p class="note" id="war-opis"></p><div class="scroll" id="war-t"></div></section>
+<section class="card"><h2>Zakup ETF po tąpnięciu rynku</h2><p class="note">SPY kupiony po ostrzeżeniu kontra SPY kupiony w dniu najbliższej wpłaty.</p><div class="scroll wide" id="tap-t"></div></section>
+</main></div>
+<script type="application/json" id="dane">__DANE__</script>
+<script>{
+const D=JSON.parse(document.getElementById('dane').textContent),S=D.suma,E=D.ewaluacja,$=i=>document.getElementById(i);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const f=(x,d=2)=>x==null?'—':Math.abs(x).toLocaleString('pl-PL',{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:'always'});
+const zn=(x,d)=>+Math.abs(x).toFixed(d)===0?'':x>0?'+':'−';
+const kw=(x,w,z)=>x==null?'—':(z?zn(x,2):x<0?'−':'')+f(x)+' '+(w==='PLN'?'zł':w);
+const pr=x=>x==null?'—':zn(x*100,1)+f(x*100,1)+'%',pk=x=>x==null?'—':zn(x*100,1)+f(x*100,1)+' pkt';
+const kl=x=>x>0?'up':x<0?'dn':'',dz=d=>d?d.slice(8)+'.'+d.slice(5,7)+'.'+d.slice(0,4):'—',dk=d=>d.slice(8)+'.'+d.slice(5,7);
+const srednia=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
+const kafel=([t,v,o,k])=>`<div class="tile"><dt>${esc(t)}</dt><dd class="${k||''}">${esc(v)}</dd><small>${esc(o)}</small></div>`;
+const kv=a=>a.map(([t,v])=>`<dt>${esc(t)}</dt><dd>${esc(v)}</dd>`).join('');
+const pamiec={get:k=>{try{return localStorage.getItem('portfel-'+k)}catch(_){return null}},set:(k,v)=>{try{localStorage.setItem('portfel-'+k,v)}catch(_){}}};
+const tabela=(nagl,wiersze)=>`<table><thead><tr>${nagl.map(([t,n])=>`<th class="${n?'n':''}" scope="col">${t}</th>`).join('')}</tr></thead><tbody>${wiersze.map(w=>`<tr>${w.map((x,i)=>`<td class="${nagl[i][1]?'n':''}">${x}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+// przełącznik z zapamiętanym wyborem
+const wybor=(id,dom,fn)=>{const b=[...$(id).querySelectorAll('button')];let v=pamiec.get(id);if(!b.some(x=>x.dataset.v===v))v=dom;
+ const ustaw=n=>{v=n;b.forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v))};ustaw(v);
+ b.forEach(x=>x.onclick=()=>{ustaw(x.dataset.v);pamiec.set(id,v);fn()});return()=>v};
+
+// wykres liniowy: a = system / Ty (akcent), b = ETF (szary)
+const rysunki=new Map(),ro=new ResizeObserver(z=>z.forEach(x=>rysunki.get(x.target)?.()));
+function linie(box,pkt,nazwa,fmt,os){
+ if(pkt.length<2){rysunki.delete(box);box.innerHTML='<p class="empty">Za mało dni na wykres w tym okresie. Pojawi się po kolejnych sesjach.</p>';return}
+ const serie=[['a',nazwa,'var(--acc)'],['b','ETF S&P 500','var(--etf)']];
+ box.innerHTML=`<div class="legend">${serie.map(s=>`<span><i style="border-color:${s[2]}"></i>${esc(s[1])}</span>`).join('')}</div><div class="chart"><svg tabindex="0" role="img"></svg><div class="tip" hidden></div></div><details><summary>Tabela danych</summary><div class="scroll">${tabela([['Dzień'],[esc(nazwa),1],['ETF S&amp;P 500',1],['Różnica',1]],[...pkt].reverse().map(p=>[dz(p.data),fmt(p.a),fmt(p.b),fmt(p.a-p.b)]))}</div></details>`;
+ const svg=box.querySelector('svg'),tip=box.querySelector('.tip'),ost=pkt.at(-1);let i=pkt.length-1,X;
+ svg.setAttribute('aria-label',`${nazwa} ${fmt(ost.a)}, ETF S&P 500 ${fmt(ost.b)}, stan na ${dz(ost.data)}. Strzałkami wybierasz dzień.`);
+ const czas=d=>Date.parse(d+'T00:00Z');
+ const rys=()=>{const W=svg.clientWidth,H=250;if(!W)return;const l=54,r=66,t=16,b=30,w=pkt.flatMap(p=>[p.a,p.b,0]);
+  let lo=Math.min(...w),hi=Math.max(...w);const sur=(hi-lo||1)/4,m=10**Math.floor(Math.log10(sur)),krok=[1,2,5,10].find(k=>k*m>=sur)*m;
+  lo=Math.floor(lo/krok+1e-9)*krok;hi=Math.ceil(hi/krok-1e-9)*krok;if(lo===hi)hi=lo+krok;
+  const y=v=>t+(hi-v)/(hi-lo)*(H-t-b),t0=czas(pkt[0].data),t1=czas(ost.data);X=p=>l+(czas(p.data)-t0)/(t1-t0)*(W-l-r);
+  let o='';for(let v=lo;v<=hi+krok/2;v+=krok)o+=`<line x1="${l}" x2="${W-r}" y1="${y(v)}" y2="${y(v)}" stroke="${Math.abs(v)<krok/9?'#5a606d':'#2a2d35'}"/><text x="${l-8}" y="${y(v)+4}" text-anchor="end">${os(v,krok)}</text>`;
+  const ile=Math.min(pkt.length,Math.max(2,Math.floor((W-l-r)/80)));let kon=-99;
+  for(let k=0;k<ile;k++){const p=pkt[Math.round(k*(pkt.length-1)/(ile-1))];if(X(p)-kon<48)continue;kon=X(p);o+=`<text x="${X(p)}" y="${H-6}" text-anchor="middle">${dk(p.data)}</text>`}
+  let ya=y(ost.a),yb=y(ost.b);if(Math.abs(ya-yb)<17){const s=(ya+yb)/2,g=ost.a>=ost.b?-1:1;ya=s+g*8.5;yb=s-g*8.5}
+  o+=`<path d="M${pkt.map(p=>X(p)+' '+y(p.a)).join('L')}L${X(ost)} ${y(0)}L${X(pkt[0])} ${y(0)}Z" fill="var(--acc)" opacity=".1"/>`;
+  for(const [k,,c] of [...serie].reverse())o+=`<path d="M${pkt.map(p=>X(p)+' '+y(p[k])).join('L')}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(ost)}" cy="${y(ost[k])}" r="5" fill="${c}" stroke="var(--card)" stroke-width="2"/>`;
+  o+=`<text class="lab" x="${X(ost)+10}" y="${ya+4}">${fmt(ost.a,1)}</text><text x="${X(ost)+10}" y="${yb+4}">${fmt(ost.b,1)}</text><line class="xh" y1="${t}" y2="${H-b}" stroke="#7b818e" visibility="hidden"/>`;
+  svg.innerHTML=o};
+ const pokaz=()=>{const p=pkt[i],x=X(p),h=svg.querySelector('.xh');h.setAttribute('x1',x);h.setAttribute('x2',x);h.setAttribute('visibility','visible');
+  tip.innerHTML=`<div>${dz(p.data)}</div>`+serie.map(s=>`<div><i style="border-color:${s[2]}"></i><strong>${fmt(p[s[0]])}</strong> ${esc(s[1])}</div>`).join('');tip.hidden=false;
+  tip.style.left=Math.max(0,x+14+tip.offsetWidth>svg.clientWidth?x-14-tip.offsetWidth:x+14)+'px'};
+ const schowaj=()=>{tip.hidden=true;svg.querySelector('.xh')?.setAttribute('visibility','hidden')};
+ svg.onpointermove=svg.onpointerdown=e=>{const x=e.clientX-svg.getBoundingClientRect().left;i=pkt.reduce((n,p,k)=>Math.abs(X(p)-x)<Math.abs(X(pkt[n])-x)?k:n,0);pokaz()};
+ svg.onpointerleave=svg.onblur=schowaj;svg.onfocus=()=>{if(svg.matches(':focus-visible'))pokaz()};
+ svg.onkeydown=e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(k){e.preventDefault();i=Math.max(0,Math.min(pkt.length-1,i+k));pokaz()}};
+ rysunki.set(box,rys);ro.observe(box);rys()}
+// słupki poziome: [nazwa, wartości, podpis po prawej, opis]
+function slupki(box,wiersze){const w=wiersze.flatMap(r=>r[1]).filter(x=>x!=null),lo=Math.min(0,...w),hi=Math.max(0,...w),z=hi-lo||1,zero=-lo/z*100;
+ box.innerHTML=wiersze.length?`<div class="bars">${wiersze.map(([n,v,p,o])=>`<div class="row" tabindex="0" title="${esc(o)}" aria-label="${esc(n+': '+o)}"><b>${esc(n)}</b><div class="plot${v.length>1?' dwa':''}" style="--z:${zero}%">${v.map(x=>x==null?'<i style="width:0"></i>':`<i class="${x<0?'m':'p'}" style="left:${x<0?zero-Math.abs(x)/z*100:zero}%;width:${Math.abs(x)/z*100}%"></i>`).join('')}</div><span>${esc(p)}</span></div>`).join('')}</div>`:'<p class="empty">Brak pozycji w tym widoku.</p>'}
+
+// ---- Portfel ----
+const roz=S.system_proc-S.etf_proc,remis=Math.abs(roz)<=.0005;
+$('stan').textContent=`Raport z ${dz(D.data)}, kursy zamknięcia do ${dz(D.pozycje.map(p=>p.data_kursu).filter(Boolean).sort().at(-1)||D.oczekiwana_sesja)}`;
+if(D.nieaktualne.length){$('stare').hidden=false;$('stare').textContent=`Kursy nieaktualne: ${D.nieaktualne.map(p=>p.ticker+' z '+dz(p.data_kursu)).join(', ')}. Oczekiwana sesja: ${dz(D.oczekiwana_sesja)}. Wynik i porównanie z ETF są dziś niewiarygodne, sprawdź w XTB.`}
+$('big').textContent=pr(S.system_proc);$('big').classList.add(kl(S.wynik_usd)||'zero');
+$('sub').textContent=`${kw(S.wynik_usd,'USD',1)} od ${kw(S.kapital_usd,'USD')} kapitału`;
+$('opis').textContent=(remis?'System remisuje z ETF.':`System ${roz>0?'wygrywa z':'przegrywa z'} ETF o ${f(roz*100,1)} pkt proc.`)+` Ten sam kapitał w S&P 500 od razu po wpłacie: ${pr(S.etf_proc)}.`;
+$('kafle').innerHTML=[['Wszystko razem',kw(S.razem_pln,'PLN'),kw(S.system_usd,'USD')+', akcje i gotówka'],
+ ['Gdyby wszystko w ETF',kw(S.etf_usd,'USD'),`${kw(S.system_usd-S.etf_usd,'USD',1)} na ${S.system_usd>=S.etf_usd?'korzyść':'niekorzyść'} systemu`],
+ ['Wynik na akcjach',kw(S.wynik_akcji_pln,'PLN',1),`otwarte ${kw(S.otwarte_pln,'PLN',1)}, zamknięte ${kw(S.zamkniete_pln,'PLN',1)}`,kl(S.wynik_akcji_pln)],
+ ['Wolna gotówka',kw(S.gotowka_pln,'PLN'),D.gotowka.map(g=>kw(g.kwota,g.waluta)).join(' i ')]].map(kafel).join('');
+$('kapital').innerHTML=kv([...D.gotowka.map(g=>[`Gotówka ${g.waluta}`,kw(g.kwota,g.waluta)]),['W akcjach dziś',kw(S.akcje_usd,'USD')],['Zainwestowane w otwarte pozycje',kw(S.koszt_pln,'PLN')],['Wpłacony kapitał',kw(S.kapital_usd,'USD')],['Kurs USD/PLN',f(D.usdpln,4)]]);
+$('podatek').innerHTML=kv([[`Do zapłaty od sprzedanych w ${D.rok}`,kw(S.podatek_pln,'PLN')],['Gdyby sprzedać wszystko dziś',kw(S.podatek_teoretyczny_pln,'PLN')]]);
+const glowny=()=>{const z=seria()==='zakupy',d=z?(E?.zakupy||[]):D.historia,n=+okres();let p=d;
+ if(n&&d.length){const g=new Date(Date.parse(d.at(-1).data+'T00:00Z')-n*864e5).toISOString().slice(0,10);p=d.filter(x=>x.data>=g)}
+ linie($('w-glowny'),p,z?'Twoje zakupy':'System',z?(x,s)=>s?zn(x,2)+f(x):kw(x,'USD',1):pr,z?(v,k)=>(v<0?'−':'')+f(v,k<1?1:0):(v,k)=>(v<0?'−':'')+f(v*100,k*100<1?1:0)+'%')};
+const seria=wybor('seria','historia',glowny),okres=wybor('okres','0',glowny);glowny();
+const pasek=p=>{if(p.wyjscie==null||p.cel==null||p.cel<=p.wyjscie)return'';const k=p.kurs??p.cena,g=v=>Math.max(0,Math.min(100,(v-p.wyjscie)/(p.cel-p.wyjscie)*100));
+ return `<div class="track" role="img" aria-label="Kurs ${f(k)} między wyjściem ${f(p.wyjscie)} a celem ${f(p.cel)}, zakup po ${f(p.cena)}"><i class="buy" style="left:${g(p.cena)}%"></i><i class="now" style="left:${g(k)}%"></i></div><div class="ends"><span><em>Wyjście</em>${f(p.wyjscie)} (${pr(p.wyjscie/k-1)})</span><span><em>Cel</em>${f(p.cel)} (${pr(p.cel/k-1)})</span></div>`};
+const karta=p=>{const k=p.kurs,al=k!=null&&p.wyjscie!=null&&k<=p.wyjscie?'Kurs na poziomie wyjścia lub niżej. Rozważ sprzedaż zgodnie z planem.':k!=null&&p.cel!=null&&k>=p.cel?'Cel osiągnięty. Rozważ realizację zysku.':'';
+ return `<article class="pos"><header><h3>${esc(p.ticker)}</h3><b class="${kl(p.wynik_proc)}">${pr(p.wynik_proc)}</b></header><p class="mut">${k==null?'Brak kursu':`Kurs ${esc(kw(k,p.waluta))}`}${p.zmiana_1s==null?'':`, ostatnia sesja ${pr(p.zmiana_1s)}`}</p>${pasek(p)}${al?`<p class="flag">${al}</p>`:''}
+<details><summary>Szczegóły</summary><dl class="kv">${kv([['Kupione',dz(p.data)],['Cena zakupu',kw(p.cena,p.waluta)],['Liczba sztuk',f(p.sztuk,4)+(p.szacunek?' (szacunek z 50 zł)':'')],['Wartość',`${kw(p.wartosc_wal,p.waluta)} / ${kw(p.wartosc_pln,'PLN')}`],['Wynik',`${kw(p.wynik_wal,p.waluta,1)} / ${kw(p.wynik_pln,'PLN',1)}`],['ETF w tym czasie',pr(p.etf_proc)],['Kurs z dnia',dz(p.data_kursu)]])}</dl></details></article>`};
+const pozycje=()=>{const v=ktore(),o=v==='zamkniete'?[]:D.pozycje,z=v==='otwarte'?[]:D.zamkniete;
+ slupki($('w-pozycje'),[...o.map(p=>[p,'otwarta']),...z.map(p=>[p,'zamknięta'])].sort((a,b)=>b[0].wynik_proc-a[0].wynik_proc).map(([p,s])=>[p.ticker,[p.wynik_proc,p.etf_proc],pr(p.wynik_proc),`${s}, pozycja ${pr(p.wynik_proc)}, ETF ${pr(p.etf_proc)}`+(p.etf_proc==null?'':`, różnica ${pk(p.wynik_proc-p.etf_proc)}`)]));
+ $('karty').hidden=v==='zamkniete';$('zam').hidden=v==='otwarte';
+ $('karty').innerHTML=o.map(karta).join('')||'<p class="empty">Brak otwartych pozycji. Dopisz potwierdzone kupno do dziennika.</p>';
+ $('zam-t').innerHTML=z.length?tabela([['Walor'],['Kupno'],['Sprzedaż'],['Cena',1],['Wynik',1],['Wynik %',1],['ETF w tym czasie',1]],z.map(p=>[esc(p.ticker),dz(p.data),dz(p.data_sprzedazy),`${f(p.cena)} → ${esc(kw(p.cena_sprzedazy,p.waluta))}`,`<span class="${kl(p.wynik_pln)}">${kw(p.wynik_pln,'PLN',1)}</span>`,pr(p.wynik_proc),pr(p.etf_proc)])):'<p class="empty">Jeszcze nic nie sprzedane.</p>'};
+const ktore=wybor('ktore','wszystkie',pozycje);pozycje();
+
+// ---- System vs ETF ----
+const POZ={kup:'Kup',obserwuj:'Obserwuj',obserwuj_ryzyko:'Z ryzykiem',budzik:'Budzik'},WID={cel:'Cel',wyjscie:'Wyjście',nic:'Nic',w_toku:'W toku'},RYN={USA:'USA',GPW:'GPW',EU:'Europa'},TYP={A:'A, wezwania',B:'B, insiderzy',C:'C, przeceny',D:'D, obserwowane'};
+if(!E){$('filtry').parentElement.innerHTML='<p class="card">Brak pliku data/ewaluacja.json. Pojawi się po najbliższym przebiegu danych dziennych.</p>'}
+else{
+ $('baner').textContent=E.wystarczajaco?`Ocenionych po ${E.okno} sesjach: ${E.ocenionych}. To wystarczy na pierwsze wnioski.`:`Za mało danych na wnioski: ${E.ocenionych} z ${E.min_sygnalow} sygnałów ocenionych po ${E.okno} sesjach. Liczby poniżej to na razie szum.`;
+ if(E.wystarczajaco){$('baner').style.cssText='background:var(--card);color:var(--ink)'}
+ const uniq=a=>[...new Set(a)].sort(),opcje=(id,w,n,wsz)=>{$(id).innerHTML=(wsz?`<option value="">${wsz}</option>`:'')+w.map(x=>`<option value="${esc(x)}">${esc(n(x))}</option>`).join('')};
+ opcje('f-rynek',uniq(E.sygnaly.map(s=>s.rynek)),x=>RYN[x]||x,'Wszystkie');opcje('f-poziom',Object.keys(POZ).filter(p=>E.sygnaly.some(s=>s.poziom===p)),x=>POZ[x],'Wszystkie');opcje('f-typ',uniq(E.sygnaly.flatMap(s=>s.typy)),x=>TYP[x]||x,'Wszystkie');opcje('f-okno',E.okna,x=>x+' sesji');
+ // startowo najdłuższe okno, w którym cokolwiek już oceniono
+ const domOkno=[...E.okna].reverse().find(n=>E.sygnaly.some(s=>s.przewaga[n]!=null))??E.okna[0];$('f-okno').value=domOkno;
+ let sort=['data',-1],limit=20;
+ const KOL=[['ticker','Walor'],['data','Sygnał'],['rynek','Rynek'],['poziom','Poziom'],['typy','Typ'],...E.okna.map(n=>['w'+n,n+' sesji',1]),['widelki','Widełki'],['strefa_trafiona','Strefa zakupu']];
+ const wart=(s,k)=>k[0]==='w'&&k!=='widelki'?s.przewaga[k.slice(1)]:k==='typy'?s.typy.join():s[k];
+ const rys=()=>{const r=$('f-rynek').value,p=$('f-poziom').value,t=$('f-typ').value,o=$('f-okno').value,q=$('f-szukaj').value.trim().toUpperCase();
+  const L=E.sygnaly.filter(s=>(!r||s.rynek===r)&&(!p||s.poziom===p)&&(!t||s.typy.includes(t))&&(!q||s.ticker.toUpperCase().includes(q)));
+  const oc=L.map(s=>s.przewaga[o]).filter(x=>x!=null),sr=srednia(oc),lep=oc.filter(x=>x>0).length,c=L.filter(s=>s.widelki==='cel').length,w=L.filter(s=>s.widelki==='wyjscie').length;
+  $('s-kafle').innerHTML=[['Sygnały',L.length,`od ${dz(E.od)}`],[`Ocenione po ${o} sesjach`,oc.length,`${L.length-oc.length} jeszcze czeka`],['Średnia przewaga nad ETF',pk(sr),oc.length?`lepszych od ETF: ${lep} z ${oc.length}`:'brak ocenionych',kl(sr)],['Cel / wyjście',`${c} / ${w}`,'ile razy padło pierwsze']].map(kafel).join('');
+  slupki($('w-poziomy'),Object.keys(POZ).filter(k=>L.some(s=>s.poziom===k)).map(k=>{const a=L.filter(s=>s.poziom===k).map(s=>s.przewaga[o]).filter(x=>x!=null),m=srednia(a);return[POZ[k],[m],m==null?'brak':pk(m),`${pk(m)}, ocenionych ${a.length}`]}));
+  // sygnały B mogą nie mieć widełek (wynik „brak”), więc ich tu nie liczymy, tak samo jak ewaluacja
+  const we=L.filter(s=>WID[s.widelki]);slupki($('w-widelki'),we.length?Object.keys(WID).map(k=>{const n=we.filter(s=>s.widelki===k).length;return[WID[k],[n],String(n),`${n} z ${we.length} sygnałów`]}):[]);
+  const [k,z]=sort,T=[...L].sort((a,b)=>{const x=wart(a,k),y=wart(b,k);return x==null?(y==null?0:1):y==null?-1:(x<y?-1:x>y?1:0)*z});
+  $('ile').textContent=`${Math.min(limit,T.length)} z ${T.length}`;$('wiecej').hidden=T.length<=limit;
+  $('s-tab').innerHTML=T.length?tabela(KOL.map(([id,n,num])=>[`<button data-k="${id}">${n}${k===id?(z>0?' ↑':' ↓'):''}</button>`,num]),T.slice(0,limit).map(s=>[esc(s.ticker),dz(s.data),esc(RYN[s.rynek]||s.rynek),esc(POZ[s.poziom]||s.poziom),esc(s.typy.join(', ')),...E.okna.map(n=>`<span class="${kl(s.przewaga[n])}">${pk(s.przewaga[n])}</span>`),s.status==='ocena'?esc(WID[s.widelki]||'Bez widełek'):s.status==='czeka'?'Czeka na sesję':'Brak notowań',s.strefa_trafiona==null?'—':s.strefa_trafiona?'Tak':'Nie'])):'<p class="empty">Żaden sygnał nie pasuje do filtrów.</p>'};
+ for(const i of ['f-rynek','f-poziom','f-typ','f-okno','f-szukaj'])$(i).addEventListener('input',()=>{limit=20;rys()});
+ $('f-reset').onclick=()=>{for(const i of ['f-rynek','f-poziom','f-typ','f-szukaj'])$(i).value='';$('f-okno').value=domOkno;limit=20;rys()};
+ $('wiecej').onclick=()=>{limit+=50;rys()};
+ $('s-tab').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(k){sort=[k,sort[0]===k?-sort[1]:k==='ticker'?1:-1];rys();$('s-tab').querySelector(`[data-k="${k}"]`).focus()}};
+ rys();
+ $('test-opis').textContent=`Każdy sygnał od ${dz(E.od)} dostaje ${f(E.kwota_na_sygnal_pln??50,0)} zł, także niekupiony. Sprzedaż według widełek albo po 60 sesjach. Zysk lub strata w złotych, obok te same pieniądze w ETF.`;
+ linie($('w-test'),E.portfel,'System',(x,s)=>s?zn(x,2)+f(x,1):kw(x,'PLN',1),(v,k)=>(v<0?'−':'')+f(v,k<1?1:0));
+ $('war-opis').textContent='Te same przeceny, wirtualne 50 zł, trzy sposoby kupna i sprzedaży. Przewaga nad ETF liczona dla zamkniętych transakcji.'+(E.wersje.length?' Wersje reguł: '+E.wersje.map(v=>`${v.wersja} ma ${v.sygnalow} sygnałów, ${v.srednia_przewaga==null?'jeszcze bez oceny':`po ${E.okno} sesjach ${pk(v.srednia_przewaga)}`}`).join('; ')+'.':'');
+ $('war-t').innerHTML=E.warianty.length?tabela([['Wariant'],['Zamknięte',1],['W toku',1],['Bez zakupu',1],['Średnio',1],['Mediana',1],['Lepsze od ETF',1],['Cel / stop / czas / wiadomość',1]],E.warianty.map(w=>{const y=w.wyjscia||{};return[esc(w.opis),w.zamknietych??0,w.w_toku??0,w.bez_wejscia??0,pk(w.srednia_przewaga),pk(w.mediana_przewagi),w.zamknietych?`${w.lepszych_od_spy} z ${w.zamknietych}`:'—',[y.cel,y.stop,y.czas,y.wiadomosc].map(x=>x||0).join(' / ')]})):'<p class="empty">Jeszcze nie ma przecen do porównania.</p>';
+ $('tap-t').innerHTML=E.tapniecia.length?tabela([['Ostrzeżenie'],['Powód'],['Wpłata'],['Zysk z wcześniejszego zakupu',1]],E.tapniecia.map(t=>[dz(t.data),esc((t.powody||[]).join('; ')),dz(t.data_wplaty),pk(t.przewaga)+({w_toku:' (czeka na wpłatę)',czeka:' (czeka na sesję)'}[t.status]||'')])):'<p class="empty">Od startu nie było tąpnięcia (S&amp;P 500 co najmniej 10% pod szczytem albo VIX powyżej 25).</p>';
+}
+// zakładki
+const tab=[...document.querySelectorAll('[role=tab]')],pokazTab=id=>{for(const b of tab){const on=b.id==='t-'+id;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;$(b.id.slice(2)).hidden=!on}pamiec.set('widok',id)};
+tab.forEach((b,i)=>{b.onclick=()=>pokazTab(b.id.slice(2));b.onkeydown=e=>{if(/Arrow(Left|Right)/.test(e.key)){const n=tab[1-i];n.focus();n.click()}}});
+pokazTab(pamiec.get('widok')==='sygnaly'?'sygnaly':'portfel');
+}</script></body></html>
