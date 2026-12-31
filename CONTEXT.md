@@ -16,6 +16,10 @@ _Unikaj_: sygnał (gdy chodzi o rodzaj powodu)
 Etykieta kandydata mówiąca, co z nim zrobić: kup, obserwuj, obserwuj_ryzyko albo budzik.
 _Unikaj_: ocena, rekomendacja
 
+**Werdykt**:
+Wynik osobnej analizy waloru zapisany w dzienniku (`akcja=werdykt`), KUP, NIE KUPUJ albo TRZYMAJ. Dashboard pokazuje „Kup” dopiero po werdykcie KUP (wcześniej „Bez analizy”), ale poziom z reguł i ewaluacja się nie zmieniają.
+_Unikaj_: poziom (gdy chodzi o wynik analizy)
+
 **Spadek ponad rynek**:
 Zmiana kursu walora minus zmiana indeksu jego rynku (SPY, WIG, Euro Stoxx 50) w tym samym czasie; to od niej zależy typ C, a nie od surowego spadku.
 _Unikaj_: przecena (gdy chodzi o liczbę)

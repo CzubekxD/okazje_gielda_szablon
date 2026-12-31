@@ -91,9 +91,9 @@ th button{border:0;background:none;color:inherit;padding:0;font-size:14px;cursor
 <p class="alert" id="baner"></p>
 <div class="filters" id="filtry"><label>Rynek<select id="f-rynek"></select></label><label>Poziom<select id="f-poziom"></select></label><label>Sygnał<select id="f-typ"></select></label><label>Okno oceny<select id="f-okno"></select></label><label>Spółka<input id="f-szukaj" type="search" placeholder="np. COIN" autocomplete="off"></label><button class="btn" id="f-reset">Wyczyść</button></div>
 <dl class="tiles" id="s-kafle"></dl>
-<div class="two"><section class="card"><div class="head"><h2>Przewaga nad ETF według poziomu</h2></div><div id="w-poziomy"></div><p class="note" style="margin-top:12px">Średnia w punktach procentowych. Na plusie: lepiej niż SPY.</p></section>
+<div class="two"><section class="card"><div class="head"><h2>Przewaga nad ETF według poziomu</h2></div><div id="w-poziomy"></div><p class="note" style="margin-top:12px">Średnia w punktach procentowych. Na plusie: lepiej niż SPY. Poziom z automatycznych reguł, nie z analizy.</p></section>
 <section class="card"><div class="head"><h2>Co padło pierwsze po sygnale</h2></div><div id="w-widelki"></div><p class="note" style="margin-top:12px">Cel, wyjście albo nic w 60 sesjach. Liczba sygnałów.</p></section></div>
-<section class="card"><div class="head"><h2>Sygnały</h2><p class="mut" id="ile"></p></div><div class="scroll" id="s-tab"></div><button class="btn" id="wiecej" style="margin-top:14px">Pokaż więcej</button></section>
+<section class="card"><div class="head"><h2>Aktualne sygnały</h2><p class="mut" id="ile"></p></div><p class="note">„Kup” pojawia się dopiero, gdy analiza potwierdzi zakup. „Bez analizy”: spółka przeszła tylko automatyczne reguły, więc jeszcze nie kupuj.</p><div class="scroll" id="s-tab"></div><button class="btn" id="wiecej" style="margin-top:14px">Pokaż więcej</button><details id="arch" style="margin-top:14px"><summary id="arch-ile"></summary><p class="note">Spółki spoza portfela, których już nie bierzemy pod uwagę: analiza odradziła zakup albo nie ma ich w dzisiejszym raporcie. Nadal liczą się do porównania z ETF.</p><div class="scroll" id="a-tab"></div></details></section>
 <div style="margin-top:12px"><h2>Cały test, bez filtrów</h2></div>
 <section class="card"><div class="head"><h2>Gdyby kupić każdy sygnał</h2></div><p class="note" id="test-opis" style="margin-bottom:12px"></p><div id="w-test"></div></section>
 <section class="card"><h2>Trzy warianty reguł</h2><p class="note" id="war-opis"></p><div class="scroll" id="war-t"></div></section>
@@ -181,32 +181,34 @@ const pozycje=()=>{const v=ktore(),o=v==='zamkniete'?[]:D.pozycje,z=v==='otwarte
 const ktore=wybor('ktore','wszystkie',pozycje);pozycje();
 
 // ---- System vs ETF ----
-const POZ={kup:'Kup',obserwuj:'Obserwuj',obserwuj_ryzyko:'Z ryzykiem',budzik:'Budzik'},WID={cel:'Cel',wyjscie:'Wyjście',nic:'Nic',w_toku:'W toku'},RYN={USA:'USA',GPW:'GPW',EU:'Europa'},TYP={A:'A, wezwania',B:'B, insiderzy',C:'C, przeceny',D:'D, obserwowane'};
+const POZ={kup:'Kup',obserwuj:'Obserwuj',obserwuj_ryzyko:'Z ryzykiem',budzik:'Budzik'},ETY={kup:'Kup',trzymaj:'Trzymaj',bez_analizy:'Bez analizy',nie_kupuj:'Nie kupuj',nieaktualny:'Nieaktualny',obserwuj:'Obserwuj',obserwuj_ryzyko:'Z ryzykiem',budzik:'Budzik'},WID={cel:'Cel',wyjscie:'Wyjście',nic:'Nic',w_toku:'W toku'},RYN={USA:'USA',GPW:'GPW',EU:'Europa'},TYP={A:'A, wezwania',B:'B, insiderzy',C:'C, przeceny',D:'D, obserwowane'};
 if(!E){$('filtry').parentElement.innerHTML='<p class="card">Brak pliku data/ewaluacja.json. Pojawi się po najbliższym przebiegu danych dziennych.</p>'}
 else{
  $('baner').textContent=E.wystarczajaco?`Ocenionych po ${E.okno} sesjach: ${E.ocenionych}. To wystarczy na pierwsze wnioski.`:`Za mało danych na wnioski: ${E.ocenionych} z ${E.min_sygnalow} sygnałów ocenionych po ${E.okno} sesjach. Liczby poniżej to na razie szum.`;
  if(E.wystarczajaco){$('baner').style.cssText='background:var(--card);color:var(--ink)'}
  const uniq=a=>[...new Set(a)].sort(),opcje=(id,w,n,wsz)=>{$(id).innerHTML=(wsz?`<option value="">${wsz}</option>`:'')+w.map(x=>`<option value="${esc(x)}">${esc(n(x))}</option>`).join('')};
- opcje('f-rynek',uniq(E.sygnaly.map(s=>s.rynek)),x=>RYN[x]||x,'Wszystkie');opcje('f-poziom',Object.keys(POZ).filter(p=>E.sygnaly.some(s=>s.poziom===p)),x=>POZ[x],'Wszystkie');opcje('f-typ',uniq(E.sygnaly.flatMap(s=>s.typy)),x=>TYP[x]||x,'Wszystkie');opcje('f-okno',E.okna,x=>x+' sesji');
+ opcje('f-rynek',uniq(E.sygnaly.map(s=>s.rynek)),x=>RYN[x]||x,'Wszystkie');opcje('f-poziom',Object.keys(ETY).filter(p=>E.sygnaly.some(s=>s.etykieta===p)),x=>ETY[x],'Wszystkie');opcje('f-typ',uniq(E.sygnaly.flatMap(s=>s.typy)),x=>TYP[x]||x,'Wszystkie');opcje('f-okno',E.okna,x=>x+' sesji');
  // startowo najdłuższe okno, w którym cokolwiek już oceniono
  const domOkno=[...E.okna].reverse().find(n=>E.sygnaly.some(s=>s.przewaga[n]!=null))??E.okna[0];$('f-okno').value=domOkno;
  let sort=['data',-1],limit=20;
  const KOL=[['ticker','Walor'],['data','Sygnał'],['rynek','Rynek'],['poziom','Poziom'],['typy','Typ'],...E.okna.map(n=>['w'+n,n+' sesji',1]),['widelki','Widełki'],['strefa_trafiona','Strefa zakupu']];
- const wart=(s,k)=>k[0]==='w'&&k!=='widelki'?s.przewaga[k.slice(1)]:k==='typy'?s.typy.join():s[k];
+ const wart=(s,k)=>k[0]==='w'&&k!=='widelki'?s.przewaga[k.slice(1)]:k==='typy'?s.typy.join():k==='poziom'?ETY[s.etykieta]||s.etykieta:s[k];
  const rys=()=>{const r=$('f-rynek').value,p=$('f-poziom').value,t=$('f-typ').value,o=$('f-okno').value,q=$('f-szukaj').value.trim().toUpperCase();
-  const L=E.sygnaly.filter(s=>(!r||s.rynek===r)&&(!p||s.poziom===p)&&(!t||s.typy.includes(t))&&(!q||s.ticker.toUpperCase().includes(q)));
+  const L=E.sygnaly.filter(s=>(!r||s.rynek===r)&&(!p||s.etykieta===p)&&(!t||s.typy.includes(t))&&(!q||s.ticker.toUpperCase().includes(q)));
   const oc=L.map(s=>s.przewaga[o]).filter(x=>x!=null),sr=srednia(oc),lep=oc.filter(x=>x>0).length,c=L.filter(s=>s.widelki==='cel').length,w=L.filter(s=>s.widelki==='wyjscie').length;
   $('s-kafle').innerHTML=[['Sygnały',L.length,`od ${dz(E.od)}`],[`Ocenione po ${o} sesjach`,oc.length,`${L.length-oc.length} jeszcze czeka`],['Średnia przewaga nad ETF',pk(sr),oc.length?`lepszych od ETF: ${lep} z ${oc.length}`:'brak ocenionych',kl(sr)],['Cel / wyjście',`${c} / ${w}`,'ile razy padło pierwsze']].map(kafel).join('');
   slupki($('w-poziomy'),Object.keys(POZ).filter(k=>L.some(s=>s.poziom===k)).map(k=>{const a=L.filter(s=>s.poziom===k).map(s=>s.przewaga[o]).filter(x=>x!=null),m=srednia(a);return[POZ[k],[m],m==null?'brak':pk(m),`${pk(m)}, ocenionych ${a.length}`]}));
   // sygnały B mogą nie mieć widełek (wynik „brak”), więc ich tu nie liczymy, tak samo jak ewaluacja
   const we=L.filter(s=>WID[s.widelki]);slupki($('w-widelki'),we.length?Object.keys(WID).map(k=>{const n=we.filter(s=>s.widelki===k).length;return[WID[k],[n],String(n),`${n} z ${we.length} sygnałów`]}):[]);
-  const [k,z]=sort,T=[...L].sort((a,b)=>{const x=wart(a,k),y=wart(b,k);return x==null?(y==null?0:1):y==null?-1:(x<y?-1:x>y?1:0)*z});
+  const [k,z]=sort,W=[...L].sort((a,b)=>{const x=wart(a,k),y=wart(b,k);return x==null?(y==null?0:1):y==null?-1:(x<y?-1:x>y?1:0)*z});
+  const T=W.filter(s=>!s.archiwum),A=W.filter(s=>s.archiwum);$('arch').hidden=!A.length;$('arch-ile').textContent=`Archiwum (${A.length})`;if(A.length&&!T.length)$('arch').open=true;
   $('ile').textContent=`${Math.min(limit,T.length)} z ${T.length}`;$('wiecej').hidden=T.length<=limit;
-  $('s-tab').innerHTML=T.length?tabela(KOL.map(([id,n,num])=>[`<button data-k="${id}">${n}${k===id?(z>0?' ↑':' ↓'):''}</button>`,num]),T.slice(0,limit).map(s=>[esc(s.ticker),dz(s.data),esc(RYN[s.rynek]||s.rynek),esc(POZ[s.poziom]||s.poziom),esc(s.typy.join(', ')),...E.okna.map(n=>`<span class="${kl(s.przewaga[n])}">${pk(s.przewaga[n])}</span>`),s.status==='ocena'?esc(WID[s.widelki]||'Bez widełek'):s.status==='czeka'?'Czeka na sesję':'Brak notowań',s.strefa_trafiona==null?'—':s.strefa_trafiona?'Tak':'Nie'])):'<p class="empty">Żaden sygnał nie pasuje do filtrów.</p>'};
+  const tab=w=>tabela(KOL.map(([id,n,num])=>[`<button data-k="${id}">${n}${k===id?(z>0?' ↑':' ↓'):''}</button>`,num]),w.map(s=>[esc(s.ticker),dz(s.data),esc(RYN[s.rynek]||s.rynek),esc(ETY[s.etykieta]||s.etykieta),esc(s.typy.join(', ')),...E.okna.map(n=>`<span class="${kl(s.przewaga[n])}">${pk(s.przewaga[n])}</span>`),s.status==='ocena'?esc(WID[s.widelki]||'Bez widełek'):s.status==='czeka'?'Czeka na sesję':'Brak notowań',s.strefa_trafiona==null?'—':s.strefa_trafiona?'Tak':'Nie']));
+  $('s-tab').innerHTML=T.length?tab(T.slice(0,limit)):`<p class="empty">${A.length?'Żaden aktualny sygnał nie pasuje do filtrów. Pasujące są w archiwum.':'Żaden sygnał nie pasuje do filtrów.'}</p>`;$('a-tab').innerHTML=A.length?tab(A):''};
  for(const i of ['f-rynek','f-poziom','f-typ','f-okno','f-szukaj'])$(i).addEventListener('input',()=>{limit=20;rys()});
  $('f-reset').onclick=()=>{for(const i of ['f-rynek','f-poziom','f-typ','f-szukaj'])$(i).value='';$('f-okno').value=domOkno;limit=20;rys()};
  $('wiecej').onclick=()=>{limit+=50;rys()};
- $('s-tab').onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(k){sort=[k,sort[0]===k?-sort[1]:k==='ticker'?1:-1];rys();$('s-tab').querySelector(`[data-k="${k}"]`).focus()}};
+ for(const id of ['s-tab','a-tab'])$(id).onclick=e=>{const k=e.target.closest('button')?.dataset.k;if(k){sort=[k,sort[0]===k?-sort[1]:k==='ticker'?1:-1];rys();$(id).querySelector(`[data-k="${k}"]`).focus()}};
  rys();
  $('test-opis').textContent=`Każdy sygnał od ${dz(E.od)} dostaje ${f(E.kwota_na_sygnal_pln??50,0)} zł, także niekupiony. Sprzedaż według widełek albo po 60 sesjach. Zysk lub strata w złotych, obok te same pieniądze w ETF.`;
  linie($('w-test'),E.portfel,'System',(x,s)=>s?zn(x,2)+f(x,1):kw(x,'PLN',1),(v,k)=>(v<0?'−':'')+f(v,k<1?1:0));
