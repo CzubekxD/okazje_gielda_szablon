@@ -196,12 +196,18 @@ def wybierz(d, *pola):
 
 
 def etykiety(sygnaly):
-    """Para (etykieta w kolumnie Poziom, czy do archiwum) dla każdego sygnału. Samo przejście reguł to nie rada, żeby kupować.
+    """Trójka (etykieta w kolumnie Poziom, czy do archiwum, data powrotu) dla każdego sygnału. Samo przejście reguł to nie rada, żeby kupować.
 
     Werdykt (akcja=werdykt w dzienniku) należy do ostatniego sygnału waloru sprzed jego daty, a liczy się
     najnowszy. NIE KUPUJ wygrywa zawsze. Sygnał z poziomem kup dostaje „kup” dopiero po werdykcie KUP i tylko
     dopóki jest w dzisiejszym raporcie. Do archiwum idzie to, czego nie ma w portfelu i czego już nie bierzemy
-    pod uwagę: odradzone albo nieobecne w dzisiejszym raporcie. Poziom z reguł zostaje bez zmian, bo na nim liczy się ewaluacja.
+    pod uwagę: odradzone albo nieobecne w dzisiejszym raporcie. Wyjątek: przecena, która po sygnale spadła o kolejne
+    10%, zostaje w tabeli jako „spada_dalej”, a przy słabej kondycji spółki trafia do archiwum. Poziom z reguł zostaje bez zmian, bo na nim liczy się ewaluacja.
+
+    W tabeli zostaje tylko to, do czego wracamy. Werdykt NIE KUPUJ z „powrót RRRR-MM-DD” w uwagach trzyma spółkę
+    w tabeli jako „czekamy”, a od tego dnia jako „do_sprawdzenia”, dopóki nie ma nowszego werdyktu. Same zakupy
+    insiderów (typ B) nigdy nie dają kupna, więc idą do archiwum; gdy taka spółka spełni regułę przeceny, wraca sama,
+    bo dla sygnału z dzisiejszego raportu liczy się dzisiejszy poziom, a nie ten z pierwszego dnia.
     """
     klucze = [(s["ticker"], s["rynek"]) for s in sygnaly]
 
@@ -213,8 +219,9 @@ def etykiety(sygnaly):
     for r in sorted((r for r in dziennik if r["akcja"].strip() == "werdykt"), key=lambda r: r["data"]):
         w = re.match(r"\s*(NIE KUPUJ|KUP|TRZYMAJ)\b", r["uwagi"] or "", re.I)
         if w:
-            werdykty[ostatni((r["ticker"].strip(), r["rynek"].strip()), r["data"])] = w.group(1).upper()
-    aktywne = {(k["ticker"], k.get("rynek")) for k in latest.get("kandydaci") or []}
+            werdykty[ostatni((r["ticker"].strip(), r["rynek"].strip()), r["data"])] = (
+                w.group(1).upper(), r["data"], (re.findall(r"powrót (\d{4}-\d\d-\d\d)", r["uwagi"]) or [None])[-1])
+    aktywne = {(k["ticker"], k.get("rynek")): k for k in latest.get("kandydaci") or []}
 
     def aktualny(i):
         return klucze[i] in aktywne and ostatni(klucze[i]) == i
@@ -223,11 +230,22 @@ def etykiety(sygnaly):
         return sygnaly[i]["ticker"] in otwarte and ostatni(klucze[i]) == i
 
     def etykieta(i, s):
-        w = werdykty.get(i)
+        w, data_w, powrot = werdykty.get(i, (None, "", None))
+        dzis = aktywne[klucze[i]] if aktualny(i) else {}
+        poziom = dzis.get("poziom") or s["poziom"]
+        d = s.get("dalszy_spadek") or {}
+        # werdykt sprzed dalszego spadku dotyczył innej ceny, więc go nie przykrywa
+        if d.get("status") == "spada_dalej" and not w_portfelu(i) and not (w == "NIE KUPUJ" and data_w > d["data"]):
+            return "slaba_kondycja" if (d.get("kondycja") or {}).get("ocena") == "slaba" else "spada_dalej"
         if w == "NIE KUPUJ":
-            return "nie_kupuj"
-        if s["poziom"] != "kup":
-            return s["poziom"]
+            if not powrot or w_portfelu(i):
+                return "nie_kupuj"
+            return "czekamy" if latest["data"] < powrot else "do_sprawdzenia"
+        typy = dzis.get("sygnaly") or s.get("typy") or []
+        if poziom == "obserwuj" and "B" in typy and "C" not in typy:
+            return "insiderzy"
+        if poziom != "kup":
+            return poziom
         if w == "TRZYMAJ" and w_portfelu(i):
             return "trzymaj"
         if not aktualny(i):
@@ -237,7 +255,9 @@ def etykiety(sygnaly):
     pary = []
     for i, s in enumerate(sygnaly):
         e = etykieta(i, s)
-        pary.append((e, not w_portfelu(i) and (e == "nie_kupuj" or not aktualny(i))))
+        archiwum = not w_portfelu(i) and e not in ("spada_dalej", "czekamy", "do_sprawdzenia") and (
+            e in ("nie_kupuj", "slaba_kondycja", "insiderzy") or not aktualny(i))
+        pary.append((e, archiwum, None if archiwum else werdykty.get(i, (None, "", None))[2]))
     return pary
 
 
@@ -253,10 +273,10 @@ def ewaluacja_dla_strony(ew):
         warianty=[w for w in (pods.get("warianty") or {}).values() if w],
         wersje=[dict(wersja=k, **wybierz(v, "sygnalow", "srednia_przewaga")) for k, v in (pods.get("wg_wersji") or {}).items()],
         sygnaly=[dict(wybierz(s, "ticker", "rynek", "data", "poziom", "status", "strefa_trafiona"),
-                      etykieta=e, archiwum=arch, typy=s.get("typy") or [], widelki=(s.get("widelki") or {}).get("wynik"),
+                      etykieta=e, archiwum=arch, powrot=powrot, typy=s.get("typy") or [], widelki=(s.get("widelki") or {}).get("wynik"),
                       przewaga={str(n): ((s.get("okna") or {}).get(str(n)) or {}).get("przewaga")
                                 for n in ew.get("okna") or [5, 20, 60]})
-                 for s, (e, arch) in zip(ew.get("sygnaly") or [], etyk)],
+                 for s, (e, arch, powrot) in zip(ew.get("sygnaly") or [], etyk)],
         portfel=[dict(data=x["data"], a=x["system"] - x["wplacone"], b=x["spy"] - x["wplacone"])
                  for x in ew.get("portfel_systemu") or []],
         zakupy=[dict(data=x["data"], a=x["ty"] - x["wplacone"], b=x["spy"] - x["wplacone"])

@@ -57,7 +57,7 @@ def _spy_zwrot(bench: pd.DataFrame, od, do) -> float | None:
     return float(przed["Close"].iloc[-1]) / float(po["Open"].iloc[0]) - 1
 
 
-def _transakcja(cena: pd.DataFrame, i_wej: int, cel: float, stop: float, horyzont: int,
+def transakcja(cena: pd.DataFrame, i_wej: int, cel: float, stop: float, horyzont: int,
                 bench: pd.DataFrame, daty_wynikow: list[str]) -> dict:
     """Jedna wirtualna transakcja od otwarcia sesji i_wej; opcjonalnie wyjście po wynikach."""
     przyszle = cena.iloc[i_wej:]
@@ -100,9 +100,9 @@ def ocen_warianty(s: dict, cena: pd.DataFrame | None, bench: pd.DataFrame, daty_
     wejscie = float(cena["Open"].iloc[i_wej])
     wynik = {}
     cel, stop = widelki_v2(w, rodzaj, wejscie)
-    wynik["nowa"] = _transakcja(cena, i_wej, cel, stop, HORYZONT_NOWA, bench, daty_wynikow)
+    wynik["nowa"] = transakcja(cena, i_wej, cel, stop, HORYZONT_NOWA, bench, daty_wynikow)
     cel, stop = widelki_v1(w, rodzaj)
-    wynik["stara"] = _transakcja(cena, i_wej, cel, stop, HORYZONT_STARA, bench, [])
+    wynik["stara"] = transakcja(cena, i_wej, cel, stop, HORYZONT_STARA, bench, [])
     j = potwierdzenie(cena, i_wej)
     if j is None:
         wynik["potwierdzenie"] = {"wyjscie": "brak_wejscia" if len(cena) - i_wej >= 10 else "w_toku"}
@@ -111,7 +111,7 @@ def ocen_warianty(s: dict, cena: pd.DataFrame | None, bench: pd.DataFrame, daty_
     else:
         wej2 = float(cena["Open"].iloc[j + 1])
         cel, stop = widelki_v2(w, rodzaj, wej2)
-        wynik["potwierdzenie"] = _transakcja(cena, j + 1, cel, stop, HORYZONT_NOWA, bench, daty_wynikow)
+        wynik["potwierdzenie"] = transakcja(cena, j + 1, cel, stop, HORYZONT_NOWA, bench, daty_wynikow)
     return wynik
 
 

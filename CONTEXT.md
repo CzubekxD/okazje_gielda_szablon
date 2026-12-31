@@ -20,6 +20,10 @@ _Unikaj_: ocena, rekomendacja
 Wynik osobnej analizy waloru zapisany w dzienniku (`akcja=werdykt`), KUP, NIE KUPUJ albo TRZYMAJ. Dashboard pokazuje „Kup” dopiero po werdykcie KUP (wcześniej „Bez analizy”), ale poziom z reguł i ewaluacja się nie zmieniają.
 _Unikaj_: poziom (gdy chodzi o wynik analizy)
 
+**Powrót**:
+Data w werdykcie NIE KUPUJ (`powrót RRRR-MM-DD`), kiedy raport ma sprawdzić spółkę jeszcze raz. Do tego dnia dashboard pokazuje „Czekamy”, potem „Do sprawdzenia”.
+_Unikaj_: przypomnienie
+
 **Spadek ponad rynek**:
 Zmiana kursu walora minus zmiana indeksu jego rynku (SPY, WIG, Euro Stoxx 50) w tym samym czasie; to od niej zależy typ C, a nie od surowego spadku.
 _Unikaj_: przecena (gdy chodzi o liczbę)
@@ -29,7 +33,7 @@ Reguła, która nie dopuszcza do typu C spadku z wiadomością firmową (wyniki,
 _Unikaj_: filtr newsów, klasyfikacja przyczyny
 
 **Informacja insiderska**:
-Typ B pokazywany tylko jako informacja (kto kupił i po jakiej cenie), nigdy z poziomem kup.
+Typ B: zakupy zarządu. Sam nigdy nie daje poziomu kup, więc nie trafia do raportu ani do tabeli aktualnych sygnałów; kod śledzi go tylko do ewaluacji.
 
 **Tąpnięcie rynku**:
 Stan: S&P 500 co najmniej 10% pod szczytem z 52 tygodni albo VIX powyżej 25; notka o możliwym dokupieniu ETF-u, oceniana w ewaluacji.
@@ -38,6 +42,14 @@ _Unikaj_: krach, korekta
 **Tąpnięcie sesyjne**:
 Zdarzenie: S&P 500, WIG20 albo STOXX 600 spadł o co najmniej 3% w jedną sesję (od zamknięcia do zamknięcia); samo ostrzeżenie, nie sygnał kupna.
 _Unikaj_: tąpnięcie rynku (gdy chodzi o jedną sesję)
+
+**Dalszy spadek**:
+Przecena, która w ciągu 20 sesji po sygnale zamknęła się co najmniej 10% poniżej ceny wejścia, zanim doszła do celu. Spółka w dobrej kondycji zostaje w obserwowanych jako „Spada dalej”, a drugi zakup liczymy tylko na próbę.
+_Unikaj_: druga szansa, uśrednianie (posiadanej pozycji nie dokupujemy)
+
+**Kondycja**:
+Ocena sprawozdań spółki w chwili dalszego spadku: dobra, gdy zysk z 12 miesięcy i gotówka z działalności są na plusie, a zysk nie spadł o ponad 25% rok do roku; inaczej słaba. Bez danych o zysku: brak_danych. Banków i ubezpieczycieli nie oceniamy po gotówce z działalności.
+_Unikaj_: fundamenty, jakość spółki
 
 **Widełki**:
 Strefa zakupu, poziom wyjścia i cel podane w raporcie dla kandydata.

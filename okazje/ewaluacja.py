@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import dalszy_spadek, werdykty
 from .sygnaly import POZIOMY
 from .warianty import daty_wynikow, ocen_tapniecia, ocen_warianty, podsumuj_warianty, sciezka, tapniecia_z_raportow
 
@@ -450,6 +451,26 @@ def wczytaj_raporty(katalog: Path) -> list[dict]:
     return raporty
 
 
+def dopisz_kondycje(wyniki: list[dict], poprzedni: Path, finanse, teraz: datetime) -> None:
+    """Kondycja spółek, które spadły dalej: oceniana raz i przepisywana z poprzedniego pliku.
+
+    Bez tego późniejsze wyniki kwartalne przenosiłyby spółkę między grupami próby już po fakcie.
+    """
+    try:
+        stare = {(w["ticker"], w["rynek"], w["data"]): (w.get("dalszy_spadek") or {}).get("kondycja")
+                 for w in json.loads(poprzedni.read_text(encoding="utf-8")).get("sygnaly") or []}
+    except (OSError, ValueError):
+        stare = {}
+    for w in wyniki:
+        if "proba" not in (w.get("dalszy_spadek") or {}):
+            continue
+        k = stare.get((w["ticker"], w["rynek"], w["data"]))
+        if not k or k["ocena"] == "brak_danych":
+            f = finanse(w)
+            k = {**dalszy_spadek.ocen_kondycje(f), "dane_do": f.get("dane_do"), "oceniono": teraz.date().isoformat()}
+        w["dalszy_spadek"]["kondycja"] = k
+
+
 def main(teraz: datetime | None = None) -> dict:
     from . import ceny as modul_cen
     from . import sesje
@@ -464,16 +485,17 @@ def main(teraz: datetime | None = None) -> dict:
     transze = _transze(wiersze)
 
     cien = sygnaly_cienia(raporty)
-    walory = ({(s["ticker"], s["rynek"]) for s in sygnaly + cien}
+    werd = werdykty.werdykty_z_dziennika(wiersze)
+    walory = ({(s["ticker"], s["rynek"]) for s in sygnaly + cien + werd}
               | {(t["ticker"], t["rynek"]) for t in transze})
-    daty = [s["data_notowania"] for s in sygnaly + cien] + [t["data"] for t in transze] or [OD]
+    daty = [s["data_notowania"] for s in sygnaly + cien + werd] + [t["data"] for t in transze] or [OD]
     start = (date.fromisoformat(min(daty)[:10]) - timedelta(days=10)).isoformat()
     koniec = (teraz + timedelta(days=1)).date().isoformat()
 
     symbole = {modul_cen.symbol_yahoo(t, r): (t, r) for t, r in walory}
     symbole.update({"SPY": ("SPY", "USA"), "USDPLN=X": ("USDPLN", "FX")})
     # waluty Europy: Yahoo podaje dolary za jednostkę; EUR zawsze, reszta tylko gdy jest taki sygnał albo zakup
-    waluty = {"EUR"} | {x["waluta"] for x in sygnaly + cien + transze} - {"USD", "PLN"}
+    waluty = {"EUR"} | {x["waluta"] for x in sygnaly + cien + werd + transze} - {"USD", "PLN"}
     symbole.update({f"{w}USD=X": (f"{w}USD", "FX") for w in sorted(waluty)})
     ramki = modul_cen._pobierz_paczki(list(symbole), bledy, start=start, end=koniec)
     ceny = {}
@@ -513,9 +535,15 @@ def main(teraz: datetime | None = None) -> dict:
         w["warianty"] = ocen_warianty(s, cena, benchmark_w_walucie(spy, kursy.get(s["waluta"])),
                                       wyniki_spolek[klucz])
         w["sciezka"] = sciezka(cena, s["data_notowania"])
+        w["dalszy_spadek"] = dalszy_spadek.ocen_dalszy_spadek(s, cena, benchmark_w_walucie(spy, kursy.get(s["waluta"])),
+                                                              wyniki_spolek[klucz])
+    dopisz_kondycje([w for _, w in pary], KATALOG / "data" / "ewaluacja.json",
+                    lambda w: dalszy_spadek.finanse_spolki(modul_cen.symbol_yahoo(w["ticker"], w["rynek"])), teraz)
     wyniki = [w for _, w in pary]
     wyniki_cienia = [oce_sygnal(s, ceny.get((s["ticker"], s["rynek"])),
                                 benchmark_w_walucie(spy, kursy.get(s["waluta"]))) for s in cien]
+    wyniki_werdyktow = [(v, oce_sygnal(v, ceny.get((v["ticker"], v["rynek"])),
+                                       benchmark_w_walucie(spy, kursy.get(v["waluta"])))) for v in werd]
     wplaty = sorted(r.get("data", "") for r in wiersze if (r.get("akcja") or "").strip().lower() in ("wplata", "wpłata"))
     braki = sorted({w["ticker"] for w in wyniki if w["status"] == "brak_notowan"})
     if braki:
@@ -534,6 +562,8 @@ def main(teraz: datetime | None = None) -> dict:
         "proba_plynnosci": proba_plynnosci(wyniki, wyniki_cienia),
         "proba_zysku_do_ryzyka": proba_zysku_do_ryzyka(wyniki),
         "przeceny_wg_grupy": przeceny_wg_grupy(wyniki),
+        "dalszy_spadek": dalszy_spadek.podsumuj(wyniki),
+        "werdykty": werdykty.podsumuj(wyniki_werdyktow),
         "bledy": bledy,
     })
     (KATALOG / "data" / "ewaluacja.json").write_text(json.dumps(wynik, ensure_ascii=False, indent=1),
