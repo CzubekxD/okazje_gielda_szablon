@@ -66,6 +66,7 @@ data,ticker,rynek,akcja,cena,sztuk,waluta,typ_sygnalu,poziom,uwagi
 ```
 
 - `akcja`: `zlecenie_kupna`, `kupno`, `sprzedaz`, `anulowane` (zlecenie), `gotowka` (wolne środki), `wplata`, `werdykt` (wynik analizy).
+- `sledz_dno`: raport codziennie poda, ile spółka spadła od tego dnia i od ilu sesji nie ma nowego dołka.
 - `werdykt`: zacznij `uwagi` od `KUP`, `NIE KUPUJ` albo `TRZYMAJ`. Dashboard pokaże przy sygnale „Kup” dopiero po werdykcie `KUP`, wcześniej „Bez analizy”. `powrót RRRR-MM-DD` na końcu uwag przy `NIE KUPUJ` zostawia spółkę w tabeli do ponownego sprawdzenia tego dnia.
 - `rynek`: `USA`, `GPW` albo `EU`.
 - `sztuk`: wpisuj zawsze z XTB. Dokupienie to kolejny wiersz `kupno` (sztuki się sumują, cena się uśrednia).

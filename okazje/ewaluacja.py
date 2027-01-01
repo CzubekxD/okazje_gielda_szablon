@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import dalszy_spadek, werdykty
+from . import dalszy_spadek, sledzenie_dna, werdykty
 from .sygnaly import POZIOMY
 from .warianty import daty_wynikow, ocen_tapniecia, ocen_warianty, podsumuj_warianty, sciezka, tapniecia_z_raportow
 
@@ -486,16 +486,17 @@ def main(teraz: datetime | None = None) -> dict:
 
     cien = sygnaly_cienia(raporty)
     werd = werdykty.werdykty_z_dziennika(wiersze)
-    walory = ({(s["ticker"], s["rynek"]) for s in sygnaly + cien + werd}
+    dna = sledzenie_dna.do_sledzenia(wiersze)
+    walory = ({(s["ticker"], s["rynek"]) for s in sygnaly + cien + werd + dna}
               | {(t["ticker"], t["rynek"]) for t in transze})
-    daty = [s["data_notowania"] for s in sygnaly + cien + werd] + [t["data"] for t in transze] or [OD]
+    daty = [s["data_notowania"] for s in sygnaly + cien + werd + dna] + [t["data"] for t in transze] or [OD]
     start = (date.fromisoformat(min(daty)[:10]) - timedelta(days=10)).isoformat()
     koniec = (teraz + timedelta(days=1)).date().isoformat()
 
     symbole = {modul_cen.symbol_yahoo(t, r): (t, r) for t, r in walory}
     symbole.update({"SPY": ("SPY", "USA"), "USDPLN=X": ("USDPLN", "FX")})
     # waluty Europy: Yahoo podaje dolary za jednostkę; EUR zawsze, reszta tylko gdy jest taki sygnał albo zakup
-    waluty = {"EUR"} | {x["waluta"] for x in sygnaly + cien + werd + transze} - {"USD", "PLN"}
+    waluty = {"EUR"} | {x["waluta"] for x in sygnaly + cien + werd + dna + transze} - {"USD", "PLN"}
     symbole.update({f"{w}USD=X": (f"{w}USD", "FX") for w in sorted(waluty)})
     ramki = modul_cen._pobierz_paczki(list(symbole), bledy, start=start, end=koniec)
     ceny = {}
@@ -564,6 +565,7 @@ def main(teraz: datetime | None = None) -> dict:
         "przeceny_wg_grupy": przeceny_wg_grupy(wyniki),
         "dalszy_spadek": dalszy_spadek.podsumuj(wyniki),
         "werdykty": werdykty.podsumuj(wyniki_werdyktow),
+        "sledzenie_dna": [sledzenie_dna.stan_dna(d, ceny.get((d["ticker"], d["rynek"]))) for d in dna],
         "bledy": bledy,
     })
     (KATALOG / "data" / "ewaluacja.json").write_text(json.dumps(wynik, ensure_ascii=False, indent=1),
